@@ -1,0 +1,26 @@
+# Environnements virtuels
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Logs
+*.log
+
+# Environnements secrets
+.env
+
+# Base de données SQLite temporaire (si générée localement)
+instance/*.db
+
+# Node.js
+node_modules/
+build/
+dist/
+
+# VS Code settings
+.vscode/
