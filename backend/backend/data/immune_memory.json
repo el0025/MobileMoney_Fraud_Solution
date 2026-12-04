@@ -1,0 +1,164 @@
+[
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-10-21 16:58:58",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.48619549185152416,
+        "date": "2025-10-22 10:59:22",
+        "consensus": "3/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-10-22 09:22:03",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-10-22 09:55:30",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-10-22 09:55:37",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-10-22 09:56:30",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.48619549185152416,
+        "date": "2025-10-22 10:31:42",
+        "consensus": "3/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-10-25 09:58:45",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-10-31 18:57:15",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 19:29:41",
+        "consensus": "1/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 21:21:48",
+        "consensus": "2/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 21:21:49",
+        "consensus": "2/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 21:22:41",
+        "consensus": "2/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 21:23:12",
+        "consensus": "2/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 21:23:59",
+        "consensus": "2/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 21:24:55",
+        "consensus": "2/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5187009962922233,
+        "date": "2025-11-06 21:41:49",
+        "consensus": "2/3",
+        "alerts": []
+    },
+    {
+        "amount": 518.72,
+        "origin_id": 80,
+        "destination_id": 22,
+        "probability": 0.5313408271732876,
+        "date": "2025-11-06 22:11:00",
+        "consensus": "3/3",
+        "alerts": []
+    }
+]

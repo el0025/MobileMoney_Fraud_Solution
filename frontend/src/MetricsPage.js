@@ -1,7 +1,7 @@
 // frontend/src/MetricsPage.js
 
 import React, { useEffect, useState } from "react";
-import axios from "axios";
+import apiClient from "./apiClient";
 import {
   Typography,
   Container,
@@ -26,12 +26,10 @@ function MetricsPage() {
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
-  const apiUrl = process.env.REACT_APP_API_URL || "http://127.0.0.1:5000";
-
   useEffect(() => {
     const fetchMetrics = async () => {
       try {
-        const response = await axios.get(`${apiUrl}/metrics`);
+        const response = await apiClient.get("/metrics");
         setMetrics(response.data);
       } catch (error) {
         console.error("Erreur lors de la récupération des métriques :", error);
@@ -41,7 +39,7 @@ function MetricsPage() {
     };
 
     fetchMetrics();
-  }, [apiUrl]);
+  }, []);
 
   if (loading) {
     return (

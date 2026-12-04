@@ -14,7 +14,7 @@ import {
   TableHead,
   TableRow,
 } from "@mui/material";
-import axios from "axios";
+import apiClient from "./apiClient";
 import { useNavigate } from "react-router-dom";
 
 function AdminPage({ onLogout }) {
@@ -30,27 +30,25 @@ function AdminPage({ onLogout }) {
   const itemsPerPage = 10;
 
   const navigate = useNavigate();
-  const apiUrl = process.env.REACT_APP_API_URL || "http://127.0.0.1:5000";
-
   const fetchUsers = useCallback(async () => {
     try {
-      const response = await axios.get(`${apiUrl}/admin/users`);
-      setUsers(response.data.users);
+      const response = await apiClient.get("/users");
+      setUsers(response.data);
     } catch (error) {
       console.error("Erreur lors de la récupération des utilisateurs :", error);
     }
-  }, [apiUrl]);
+  }, []);
 
   const fetchTransactions = useCallback(async () => {
     try {
-      const response = await axios.get(`${apiUrl}/transactions`);
+      const response = await apiClient.get("/transactions");
       setTransactions(response.data.transactions);
     } catch (error) {
       console.error("Erreur lors de la récupération des transactions :", error);
     } finally {
       setLoading(false);
     }
-  }, [apiUrl]);
+  }, []);
 
   useEffect(() => {
     fetchUsers();
@@ -59,7 +57,7 @@ function AdminPage({ onLogout }) {
 
   const handleDownloadLogs = async () => {
     try {
-      const response = await axios.get(`${apiUrl}/admin/logs`, {
+      const response = await apiClient.get("/admin/logs", {
         responseType: "blob",
       });
       const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -76,7 +74,7 @@ function AdminPage({ onLogout }) {
 
   const handleViewLogs = async () => {
     try {
-      const response = await axios.get(`${apiUrl}/admin/logs/view`);
+      const response = await apiClient.get("/admin/logs/view");
       setLogContent(response.data.logs || "Aucun contenu.");
       setShowLogs(true);
     } catch (error) {
@@ -86,7 +84,7 @@ function AdminPage({ onLogout }) {
 
   const handleDownloadReport = async () => {
     try {
-      const response = await axios.get(`${apiUrl}/download-report`, {
+      const response = await apiClient.get("/download-report", {
         responseType: "blob",
       });
       const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -103,7 +101,7 @@ function AdminPage({ onLogout }) {
 
   const handleThresholdChange = async () => {
     try {
-      const response = await axios.post(`${apiUrl}/admin/set-threshold`, {
+      const response = await apiClient.post("/admin/set-threshold", {
         threshold: newThreshold,
       });
       if (response.status === 200) {

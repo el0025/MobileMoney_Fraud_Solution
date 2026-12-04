@@ -60,5 +60,5 @@
     "*.embeddedhtml": "html",
     "File_Manager.C": "cpp"
   },
-  "python-envs.pythonProjects": []
+  "python-envs.defaultEnvManager": "ms-python.python:system"
 }

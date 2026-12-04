@@ -1,114 +1,113 @@
 // frontend/src/App.js
-/* eslint-disable no-unused-vars */
-import React, { useState, useEffect, useCallback } from "react";
-import { Routes, Route, useNavigate } from "react-router-dom";
-import axios from "axios";
+import React, { useState, useEffect } from "react";
+import { Routes, Route, useNavigate, Navigate } from "react-router-dom";
 import LoginPage from "./LoginPage";
 import AdminPage from "./AdminPage";
 import MetricsPage from "./MetricsPage";
 import HomePage from "./HomePage";
 import UserDashboard from "./UserDashboard";
+import authService from "./authService";
+import apiClient from "./apiClient";
 
 function App() {
-  const [user, setUser] = useState(null);
+  const [, setUser] = useState(null);
   const [role, setRole] = useState(null);
   const [error, setError] = useState("");
-  const [transaction, setTransaction] = useState({
-    Amount: "",
-    Transaction_Type: "",
-    Origin_ID: "",
-    Destination_ID: "",
-  });
-  const [result, setResult] = useState(null);
-  const [transactionHistory, setTransactionHistory] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [sessionChecking, setSessionChecking] = useState(true);
 
-  const apiUrl = process.env.REACT_APP_API_URL || "http://127.0.0.1:5000";
   const navigate = useNavigate();
 
-  const users = {
-    "elvis.luaba10@e-uvt.ro": { password: "Admin123", role: "admin" },
-    "user@gmail.com": { password: "User123", role: "user" },
-  };
-
+  // Check whether a valid session already exists, or renew it once if possible.
   useEffect(() => {
-    const storedUser = localStorage.getItem("user");
-    const storedRole = localStorage.getItem("role");
-    if (storedUser && storedRole) {
-      setUser(storedUser);
-      setRole(storedRole);
-    }
+    let isMounted = true;
+
+    const applyCurrentSession = (session = {}) => {
+      if (!isMounted) {
+        return;
+      }
+
+      setUser(session.email || authService.getCurrentUser());
+      setRole(session.role || authService.getCurrentRole());
+    };
+
+    const initializeSession = async () => {
+      try {
+        if (authService.isAuthenticated()) {
+          applyCurrentSession();
+          return;
+        }
+
+        if (authService.getRefreshToken()) {
+          const session = await authService.refreshAccessToken();
+          applyCurrentSession(session);
+          return;
+        }
+
+        if (isMounted) {
+          setUser(null);
+          setRole(null);
+        }
+      } catch (sessionError) {
+        if (isMounted) {
+          setUser(null);
+          setRole(null);
+        }
+      } finally {
+        if (isMounted) {
+          setSessionChecking(false);
+        }
+      }
+    };
+
+    initializeSession();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  const handleLogin = (username, password) => {
-    if (users[username] && users[username].password === password) {
-      localStorage.setItem("user", username);
-      localStorage.setItem("role", users[username].role);
-      setUser(username);
-      setRole(users[username].role);
+  // Authenticate with the backend and redirect based on the returned role.
+  const handleLogin = async (email, password) => {
+    try {
+      const session = await authService.login(email, password);
+      const nextUser = session.email || authService.getCurrentUser();
+      const nextRole = session.role || authService.getCurrentRole();
+
+      setUser(nextUser);
+      setRole(nextRole);
       setError("");
 
-      // ✅ Redirection automatique selon le rôle
-      if (users[username].role === "admin") {
+      if (nextRole === "admin") {
         navigate("/admin");
       } else {
         navigate("/dashboard");
       }
+
       return true;
-    } else {
-      setError("Identifiants invalides !");
+    } catch (loginError) {
+      console.error("Erreur lors de la connexion :", loginError);
+      setError(loginError.response?.data?.error || "Identifiants invalides !");
       return false;
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("user");
-    localStorage.removeItem("role");
-    setUser(null);
-    setRole(null);
-    navigate("/"); // Retour à la page d’accueil
-  };
-
-  const fetchHistory = useCallback(() => {
-    setLoading(true);
-    fetch("http://localhost:5000/transactions?page=1&per_page=10")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.transactions) {
-          setTransactionHistory(data.transactions);
-          console.log("✅ Historique rechargé :", data.transactions);
-        }
-      })
-      .catch((error) => {
-        console.error("❌ Erreur lors du chargement de l'historique :", error);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    if (user && role === "user") {
-      fetchHistory();
+  // Notify the backend logout endpoint before clearing local state.
+  const handleLogout = async () => {
+    try {
+      await authService.logout();
+    } catch (logoutError) {
+      console.error("Erreur lors de la déconnexion :", logoutError);
+    } finally {
+      setUser(null);
+      setRole(null);
+      navigate("/");
     }
-  }, [fetchHistory, user, role]);
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    axios
-      .post(`${apiUrl}/predict`, transaction)
-      .then((response) => {
-        setResult(response.data);
-        fetchHistory();
-      })
-      .catch((error) => {
-        console.error("Erreur lors de la soumission :", error);
-      });
   };
 
+  // Download the transactions report.
   const handleDownloadReport = async () => {
     try {
-      const response = await axios.get(`${apiUrl}/download-report`, {
+      const response = await apiClient.get("/download-report", {
         responseType: "blob",
       });
       const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -124,45 +123,105 @@ function App() {
     }
   };
 
+  const getDefaultRoute = (currentRole) => {
+    if (currentRole === "admin") {
+      return "/admin";
+    }
+
+    if (currentRole === "user") {
+      return "/dashboard";
+    }
+
+    return "/login";
+  };
+
+  const PublicRoute = ({ children }) => {
+    if (sessionChecking) {
+      return null;
+    }
+
+    if (!authService.isAuthenticated()) {
+      return children;
+    }
+
+    const currentRole = role || authService.getCurrentRole();
+
+    if (currentRole === "admin" || currentRole === "user") {
+      return <Navigate to={getDefaultRoute(currentRole)} replace />;
+    }
+
+    return children;
+  };
+
+  const ProtectedRoute = ({ allowedRoles, children }) => {
+    if (sessionChecking) {
+      return null;
+    }
+
+    if (!authService.isAuthenticated()) {
+      return <Navigate to="/login" replace />;
+    }
+
+    const currentRole = role || authService.getCurrentRole();
+
+    if (!allowedRoles.includes(currentRole)) {
+      return <Navigate to={getDefaultRoute(currentRole)} replace />;
+    }
+
+    return children;
+  };
+
+  if (sessionChecking) {
+    return null;
+  }
+
   return (
     <Routes>
+      {/* Page d'accueil */}
       <Route path="/" element={<HomePage />} />
+
+      {/* Page de connexion */}
       <Route
         path="/login"
-        element={<LoginPage onLogin={handleLogin} error={error} />}
+        element={
+          <PublicRoute>
+            <LoginPage onLogin={handleLogin} error={error} />
+          </PublicRoute>
+        }
       />
+
+      {/* Dashboard utilisateur */}
       <Route
         path="/dashboard"
         element={
-          user && role === "user" ? (
+          <ProtectedRoute allowedRoles={["user"]}>
             <UserDashboard
-              transaction={transaction}
-              setTransaction={setTransaction}
-              result={result}
-              setResult={setResult}
-              handleSubmit={handleSubmit}
               handleLogout={handleLogout}
               handleDownloadReport={handleDownloadReport}
-              transactionHistory={transactionHistory}
-              loading={loading}
-              fetchHistory={fetchHistory}
             />
-          ) : (
-            <LoginPage onLogin={handleLogin} error={error} />
-          )
+          </ProtectedRoute>
         }
       />
+
+      {/* Page admin */}
       <Route
         path="/admin"
         element={
-          user && role === "admin" ? (
+          <ProtectedRoute allowedRoles={["admin"]}>
             <AdminPage onLogout={handleLogout} />
-          ) : (
-            <LoginPage onLogin={handleLogin} error={error} />
-          )
+          </ProtectedRoute>
         }
       />
-      <Route path="/metrics" element={<MetricsPage />} />
+
+      {/* Metriques */}
+      <Route
+        path="/metrics"
+        element={
+          <ProtectedRoute allowedRoles={["admin"]}>
+            <MetricsPage />
+          </ProtectedRoute>
+        }
+      />
     </Routes>
   );
 }

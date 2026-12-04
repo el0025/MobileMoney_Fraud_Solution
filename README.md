@@ -26,3 +26,8 @@ Frontend (React)
 cd frontend
 npm install
 npm start
+
+
+Auteur
+
+👤 Elvis Lutete (@el0025)

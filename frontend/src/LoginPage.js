@@ -2,12 +2,21 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 
 const LoginPage = ({ onLogin, error }) => {
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = () => {
-    if (username && password) {
-      onLogin(username, password);
+  const handleLogin = async () => {
+    if (!email || !password || loading) {
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      await onLogin(email, password);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -23,19 +32,6 @@ const LoginPage = ({ onLogin, error }) => {
         paddingTop: "60px",
       }}
     >
-      {/*/}
-      <div style={{ position: "absolute", top: "30px", textAlign: "center" }}>
-        <img
-          src=""
-          alt="logo"
-          style={{ width: "60px", marginBottom: "10px" }}
-        />
-        <h1 style={{ color: "white", fontSize: "22px", fontWeight: "bold" }}>
-  
-        </h1>
-      </div>
-
-      {/* Formulaire */}
       <div
         style={{
           backgroundColor: "#1f2937",
@@ -65,13 +61,13 @@ const LoginPage = ({ onLogin, error }) => {
 
         <div style={{ textAlign: "left", marginBottom: "15px" }}>
           <label style={{ fontSize: "14px", fontWeight: "600" }}>
-            User name:
+            Email:
           </label>
           <input
             type="text"
-            placeholder="Enter your username..."
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Enter your email..."
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             style={{
               width: "100%",
               padding: "10px",
@@ -109,6 +105,7 @@ const LoginPage = ({ onLogin, error }) => {
 
         <button
           onClick={handleLogin}
+          disabled={loading}
           style={{
             width: "100%",
             backgroundColor: "#3b82f6",
@@ -118,19 +115,19 @@ const LoginPage = ({ onLogin, error }) => {
             fontSize: "16px",
             transition: "background 0.3s",
             border: "none",
-            cursor: "pointer",
+            cursor: loading ? "not-allowed" : "pointer",
+            opacity: loading ? 0.7 : 1,
           }}
           onMouseOver={(e) =>
-            (e.currentTarget.style.backgroundColor = "#2563eb")
+            !loading && (e.currentTarget.style.backgroundColor = "#2563eb")
           }
           onMouseOut={(e) =>
-            (e.currentTarget.style.backgroundColor = "#3b82f6")
+            !loading && (e.currentTarget.style.backgroundColor = "#3b82f6")
           }
         >
-          Log On
+          {loading ? "Connexion..." : "Log On"}
         </button>
 
-        {/* ✅ Lien de retour vers la page d’accueil */}
         <div style={{ marginTop: "20px" }}>
           <Link
             to="/"

@@ -1,14 +1,18 @@
 // frontend/src/HomePage.js
 import React, { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import authService from "./authService";
 
 const HomePage = () => {
   const [role, setRole] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    const storedRole = localStorage.getItem("role");
-    setRole(storedRole);
+    if (authService.isAuthenticated()) {
+      setRole(authService.getCurrentRole());
+    } else {
+      setRole(null);
+    }
   }, []);
 
   return (
