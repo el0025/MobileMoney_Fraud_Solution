@@ -7,8 +7,6 @@ from datetime import datetime, timezone
 from adaptive_voting import AdaptiveVotingSystem
 from pre_crime_detector import PreCrimeDetector
 from business_rules import african_business_rules
-from federated_learning import FederatedIntelligence
-from immune_system import AdvancedImmuneSystem
 from dashboard_manager import RealTimeDashboard
 from config.settings import THRESHOLDS
 
@@ -47,8 +45,6 @@ class FraudDetectionService:
         lgbm_model,
         adaptive_system: AdaptiveVotingSystem,
         pre_crime_system: PreCrimeDetector,
-        federated_system: FederatedIntelligence,
-        immune_system: AdvancedImmuneSystem,
         dashboard: RealTimeDashboard,
         amount_mean: float,
         amount_std: float
@@ -60,8 +56,6 @@ class FraudDetectionService:
 
         self.adaptive_system = adaptive_system
         self.pre_crime_system = pre_crime_system
-        self.federated_system = federated_system
-        self.immune_system = immune_system
         self.dashboard = dashboard
 
         self.amount_mean = amount_mean
