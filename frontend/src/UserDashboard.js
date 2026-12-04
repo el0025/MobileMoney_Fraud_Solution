@@ -1,6 +1,5 @@
 // frontend/src/UserDashboard.js
-import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState } from "react";
 import {
   TextField,
   Button,
@@ -20,29 +19,18 @@ import {
   Box
 } from "@mui/material";
 import apiClient from "./apiClient";
-import authService from "./authService";
 
 import {
   CheckCircle,
   Cancel,
   Warning,
   Analytics,
-  History as HistoryIcon,
-  Download,
   Logout,
   Visibility,
-  Delete,
   Security
 } from "@mui/icons-material";
 
-function UserDashboard({
-  handleLogout,
-  handleDownloadReport
-}) {
-  const navigate = useNavigate();
-  const currentRole = authService.getCurrentRole();
-  const canUseAdminFeatures = currentRole === "admin";
-  
+function UserDashboard({ handleLogout }) {
   // État initial complet
   const [transaction, setTransaction] = useState({
     Amount: "",
@@ -54,41 +42,9 @@ function UserDashboard({
   });
 
   const [result, setResult] = useState(null);
-  const [transactionHistory, setTransactionHistory] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
-
-  // Charger l'historique au démarrage
-  useEffect(() => {
-    if (canUseAdminFeatures) {
-      fetchUserHistory();
-    }
-  }, [canUseAdminFeatures]);
-
-  const fetchUserHistory = async () => {
-    if (!canUseAdminFeatures) {
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await apiClient.get("/transactions?page=1&per_page=10");
-      if (response.data.transactions) {
-        setTransactionHistory(response.data.transactions);
-        setSuccess(`✅ ${response.data.transactions.length} transactions chargées`);
-        setTimeout(() => setSuccess(null), 3000);
-      }
-    } catch (error) {
-      console.error("❌ Erreur chargement historique:", error);
-      setError("Impossible de charger l'historique des transactions");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -134,10 +90,6 @@ function UserDashboard({
       console.log("📥 Réponse du backend:", response.data);
       setResult(response.data);
       setSuccess("✅ Transaction analysée avec succès !");
-      
-      // Recharger l'historique
-      await fetchUserHistory();
-      
       // Réinitialiser le formulaire
       setTransaction({
         Amount: "",
@@ -157,24 +109,6 @@ function UserDashboard({
       setError(`Erreur de soumission: ${errorMsg}`);
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const clearHistory = async () => {
-    if (!canUseAdminFeatures) {
-      return;
-    }
-
-    if (window.confirm("⚠️ Supprimer tout l'historique ? Cette action est irréversible.")) {
-      try {
-        await apiClient.delete("/delete-transactions");
-        setTransactionHistory([]);
-        setSuccess("✅ Historique supprimé avec succès !");
-        setTimeout(() => setSuccess(null), 3000);
-      } catch (error) {
-        console.error("Erreur suppression:", error);
-        setError("Erreur lors de la suppression de l'historique");
-      }
     }
   };
 
@@ -292,42 +226,6 @@ function UserDashboard({
             >
               Déconnexion
             </Button>
-            {canUseAdminFeatures && (
-              <>
-            <Button 
-              variant="contained" 
-              startIcon={<Download />}
-              onClick={handleDownloadReport} 
-              sx={{ bgcolor: "#10b981", "&:hover": { bgcolor: "#059669" } }}
-            >
-              Rapport
-            </Button>
-            <Button 
-              variant="contained" 
-              startIcon={<Analytics />}
-              onClick={() => navigate("/metrics")} 
-              sx={{ bgcolor: "#f59e0b", "&:hover": { bgcolor: "#d97706" } }}
-            >
-              Métriques
-            </Button>
-            <Button 
-              variant="contained" 
-              startIcon={<HistoryIcon />}
-              onClick={() => setShowHistory(!showHistory)} 
-              sx={{ bgcolor: "#3b82f6", "&:hover": { bgcolor: "#2563eb" } }}
-            >
-              {showHistory ? "Masquer" : "Historique"}
-            </Button>
-            <Button 
-              variant="contained" 
-              startIcon={<Delete />}
-              onClick={clearHistory}
-              color="error"
-            >
-              Effacer
-            </Button>
-              </>
-            )}
           </Box>
         </Box>
 
@@ -511,12 +409,6 @@ function UserDashboard({
   <Box sx={{ mt: 4 }}>
     <Alert severity="info" icon={<Analytics />}>
       <AlertTitle>Explication de la décision</AlertTitle>
-      {result.explanation.summary && (
-        <Typography sx={{ mt: 1 }}>
-          {result.explanation.summary}
-        </Typography>
-      )}
-
       {result.explanation.signals && (
         <Box sx={{ mt: 2 }}>
           <Typography variant="subtitle2">Signaux détectés :</Typography>
@@ -539,77 +431,10 @@ function UserDashboard({
   </Box>
 )}
 
-      {result.explanation.triggered_models && (
-        <Box sx={{ mt: 1 }}>
-          <Typography variant="subtitle2">
-            Modèles déclenchés :
-          </Typography>
-          {result.explanation.triggered_models.map((m, idx) => (
-            <Chip
-              key={idx}
-              label={m}
-              sx={{ mr: 1, mt: 1 }}
-              color="error"
-              size="small"
-            />
-          ))}
-        </Box>
-      )}
     </Alert>
   </Box>
 )}
 
-{/* Section 5: Impact business */}
-{result.business_impact && (
-  <Box sx={{ mt: 4 }}>
-    <Card sx={{ bgcolor: "#1e293b", borderLeft: "5px solid #f59e0b" }}>
-      <CardContent>
-        <Typography variant="h6" sx={{ color: "#facc15", mb: 2 }}>
-          💼 Impact Business
-        </Typography>
-
-        <Grid container spacing={2}>
-          <Grid item xs={12} md={3}>
-            <Typography>Perte estimée</Typography>
-            <Typography fontWeight="bold">
-              {result.business_impact.estimated_loss.toLocaleString("fr-FR")}{" "}
-              {result.business_impact.currency}
-            </Typography>
-          </Grid>
-
-          <Grid item xs={12} md={3}>
-            <Typography>Niveau de perte</Typography>
-            <Chip
-              label={result.business_impact.loss_level}
-              color={
-                result.business_impact.loss_level === "HIGH"
-                  ? "error"
-                  : result.business_impact.loss_level === "MEDIUM"
-                  ? "warning"
-                  : "success"
-              }
-            />
-          </Grid>
-
-          <Grid item xs={12} md={3}>
-            <Typography>Action recommandée</Typography>
-            <Typography fontWeight="bold">
-              {result.business_impact.recommended_action.replace("_", " ")}
-            </Typography>
-          </Grid>
-
-          <Grid item xs={12} md={3}>
-            <Typography>Priorité analyste</Typography>
-            <Chip
-              label={result.business_impact.analyst_priority}
-              color="primary"
-            />
-          </Grid>
-        </Grid>
-      </CardContent>
-    </Card>
-  </Box>
-)}
 {/* Section 1: Décision finale */}
                 {result.final_decision && (
                   <Card sx={{ 
@@ -867,121 +692,11 @@ sx={{
   </Grid>
 </Grid>
                 
-                {/* Section 3: Intelligence métier */}
-                {result.business_intelligence && result.business_intelligence.alerts && result.business_intelligence.alerts.length > 0 && (
-                  <Box sx={{ mt: 3 }}>
-                    <Alert severity="warning" icon={<Warning />}>
-                      <AlertTitle>Alertes métier détectées</AlertTitle>
-                      <ul style={{ margin: 0, paddingLeft: 20 }}>
-                        {result.business_intelligence.alerts.map((alert, index) => (
-                          <li key={index} style={{ color: "#92400e" }}>{alert}</li>
-                        ))}
-                      </ul>
-                    </Alert>
-                  </Box>
-                )}
               </Box>
             )}
           </CardContent>
         </Card>
 
-        {/* Historique des transactions */}
-        {canUseAdminFeatures && showHistory && (
-          <Card sx={{ bgcolor: "#2d3748", color: "white", p: 3, borderRadius: 2 }}>
-            <Typography variant="h5" gutterBottom sx={{ color: "#22d3ee", mb: 3, display: "flex", alignItems: "center", gap: 1 }}>
-              <HistoryIcon /> Historique des transactions
-            </Typography>
-            
-            {loading ? (
-              <Box sx={{ textAlign: "center", py: 4 }}>
-                <CircularProgress sx={{ color: "#3b82f6" }} />
-                <Typography sx={{ color: "#facc15", mt: 2 }}>
-                  Chargement de l'historique...
-                </Typography>
-              </Box>
-            ) : transactionHistory.length > 0 ? (
-              <Box sx={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", color: "white", borderCollapse: "collapse" }}>
-                  <thead>
-                    <tr style={{ backgroundColor: "#374151" }}>
-                      <th style={{ padding: "12px", textAlign: "left" }}>Date</th>
-                      <th style={{ padding: "12px", textAlign: "right" }}>Montant</th>
-                      <th style={{ padding: "12px", textAlign: "center" }}>Type</th>
-                      <th style={{ padding: "12px", textAlign: "center" }}>De → À</th>
-                      <th style={{ padding: "12px", textAlign: "center" }}>Statut</th>
-                      <th style={{ padding: "12px", textAlign: "center" }}>Score</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {transactionHistory
-                      .filter(tx => tx && tx.amount != null)
-                      .map((tx, index) => (
-                        <tr key={index} style={{ 
-                          backgroundColor: index % 2 === 0 ? "#1f2937" : "#111827",
-                          borderBottom: "1px solid #374151"
-                        }}>
-                          <td style={{ padding: "12px" }}>
-                            {tx.date ? new Date(tx.date).toLocaleDateString('fr-FR', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            }) : "N/A"}
-                          </td>
-                          <td style={{ padding: "12px", textAlign: "right", fontWeight: "bold" }}>
-                            {parseFloat(tx.amount).toLocaleString('fr-FR')} XOF
-                          </td>
-                          <td style={{ padding: "12px", textAlign: "center" }}>
-                            <Chip 
-                              label={tx.transaction_type || "N/A"} 
-                              size="small"
-                              sx={{ bgcolor: "#4b5563", color: "white" }}
-                            />
-                          </td>
-                          <td style={{ padding: "12px", textAlign: "center" }}>
-                            {tx.origin_id} → {tx.destination_id}
-                          </td>
-                          <td style={{ padding: "12px", textAlign: "center" }}>
-                            <Chip 
-                              label={tx.prediction === "Fraud" ? "Fraude" : "Légitime"}
-                              size="small"
-                              sx={{ 
-                                bgcolor: tx.prediction === "Fraud" ? "#ef4444" : "#10b981",
-                                color: "white",
-                                fontWeight: "bold"
-                              }}
-                            />
-                          </td>
-                          <td style={{ padding: "12px", textAlign: "center" }}>
-                            <Box sx={{ 
-                              display: "inline-block",
-                              px: 2,
-                              py: 0.5,
-                              borderRadius: 1,
-                              bgcolor: tx.probability > 0.7 ? "#450a0a" : 
-                                       tx.probability > 0.5 ? "#451a03" : "#052e16",
-                              color: tx.probability > 0.7 ? "#fca5a5" : 
-                                     tx.probability > 0.5 ? "#fdba74" : "#86efac",
-                              fontWeight: "bold"
-                            }}>
-                              {(tx.probability * 100).toFixed(0)}%
-                            </Box>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </Box>
-            ) : (
-              <Box sx={{ textAlign: "center", py: 4 }}>
-                <Typography sx={{ color: "#94a3b8" }}>
-                  Aucune transaction dans l'historique
-                </Typography>
-              </Box>
-            )}
-          </Card>
-        )}
       </Container>
     </div>
   );

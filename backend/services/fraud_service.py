@@ -433,7 +433,7 @@ class FraudDetectionService:
             {k: {"probability": v["probability"] or 0.0} for k, v in predictions.items()}
         )
 
-        avg_probability = self._calibrate_risk_score([
+        avg_probability = self.risk_engine.calibrate_probability([
             rf_proba,
             xgb_proba,
             lgbm_proba
@@ -569,23 +569,6 @@ class FraudDetectionService:
             "reasoning": reasoning
         }
        
-
-    # ------------------------------------------------
-    # RISK CALIBRATION
-    # ------------------------------------------------
-    def _calibrate_risk_score(self, probabilities):
-
-        valid_probs = [p for p in probabilities if p is not None]
-
-        if not valid_probs:
-            return 0.0
-
-        avg = np.mean(valid_probs)
-
-        calibrated = 1 / (1 + np.exp(-5 * (avg - 0.5)))
-
-        return float(calibrated)
-
 
     # ------------------------------------------------
     # MODEL PREDICTION

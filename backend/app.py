@@ -25,6 +25,7 @@ from services.fraud_service import (
     PredictionServiceUnavailableError,
     PredictionValidationError,
 )
+from config.settings import THRESHOLDS, get_regional_config
 import bcrypt
 from dotenv import load_dotenv
 load_dotenv()
@@ -141,40 +142,6 @@ def require_api_key(f):
 
 # Seuil configurable (valeur par défaut : 0.35)
 FRAUD_THRESHOLD = 0.35
-
-# Seuils personnalisés pour les modèles xgboost et lightgbm
-
-THRESHOLDS = {
-    "random_forest": 0.30,
-    "xgboost": 0.32,
-    "lightgbm": 0.30
-}
-
-#  CONFIGURATION REGIONALE
-
-REGIONAL_CONFIG = {
-    'west_africa': {
-        'currency': 'XOF',
-        'high_risk_threshold': 500000,
-        'medium_risk_threshold': 100000,
-        'business_hours': [8, 20],
-        'max_micro_transactions': 10
-    },
-    'east_africa': {
-        'currency': 'KES',
-        'high_risk_threshold': 100000,
-        'medium_risk_threshold': 50000, 
-        'business_hours': [7, 19],
-        'max_micro_transactions': 15
-    }
-}
-
-def get_regional_config(country_code='SN'):
-    """Retourne la configuration régionale"""
-    west_africa_codes = ['SN', 'CI', 'ML', 'BF', 'NE', 'TG', 'BJ', 'GN']
-    if country_code in west_africa_codes:
-        return REGIONAL_CONFIG['west_africa']
-    return REGIONAL_CONFIG['east_africa']
 
 def load_optimal_dataset():
     """Charge le dataset optimal de 500k transactions"""
