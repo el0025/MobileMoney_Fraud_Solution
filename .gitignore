@@ -2,11 +2,12 @@
 .venv/
 venv/
 
-# Python cache
+# Caches et fichiers compilés Python
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
+*.so
+*.egg-info/
+.pytest_cache/
 
 # Logs
 *.log

@@ -5,21 +5,18 @@ import joblib
 import os
 import logging
 import numpy as np
-from sklearn.metrics import roc_auc_score, accuracy_score, f1_score, classification_report
-import pickle
+from sklearn.metrics import accuracy_score, f1_score, classification_report
 import sqlite3
 import datetime
 from flask_socketio import SocketIO
 import json
 import shap
-from business_rules import african_business_rules
 from adaptive_voting import AdaptiveVotingSystem
 from pre_crime_detector import PreCrimeDetector
 from data_simulator import DataSimulator
 from federated_learning import FederatedIntelligence, BankSimulator
 from immune_system import AdvancedImmuneSystem
 from dashboard_manager import RealTimeDashboard, AlertSystem
-from immune_system import AdvancedImmuneSystem as ImmuneSystem
 from business_analytics import BusinessMetrics, PerformanceReports
 from proactive_alerts import ProactiveAlertSystem
 from flask import Flask, request, jsonify, send_file, Response 
@@ -179,74 +176,6 @@ def get_regional_config(country_code='SN'):
         return REGIONAL_CONFIG['west_africa']
     return REGIONAL_CONFIG['east_africa']
 
-# 🔽 AJOUTER UNE EXPLAIN_PREDICTION ICI 🔽
-
-def explain_prediction(model, transaction_data, feature_names=None):
-    """
-    Explique les prédictions du modèle avec SHAP - Version améliorée
-    """
-    try:
-        if model is None or transaction_data is None:
-            return {"error": "Modèle ou données manquants"}
-        
-        # Vérifier si SHAP supporte ce type de modèle
-        try:
-            explainer = shap.TreeExplainer(model)
-            shap_values = explainer.shap_values(transaction_data)
-            
-            # Adapter selon la structure de shap_values
-            if isinstance(shap_values, list):
-                # Pour la classification binaire, utiliser les valeurs de la classe 1 (fraude)
-                shap_vals = shap_values[1] if len(shap_values) > 1 else shap_values[0]
-            else:
-                shap_vals = shap_values
-            
-            # Utiliser les noms de features du modèle ou des noms par défaut
-            if feature_names is None:
-                if hasattr(model, 'feature_names_in_'):
-                    feature_names = model.feature_names_in_
-                elif hasattr(model, 'feature_name_'):  # Pour LightGBM
-                    feature_names = model.feature_name_
-                else:
-                    feature_names = [f'Feature_{i}' for i in range(transaction_data.shape[1])]
-            
-            # Préparer l'explication
-            explanation = {
-                'top_features': [],
-                'base_value': float(explainer.expected_value[1] if isinstance(explainer.expected_value, list) else explainer.expected_value),
-                'prediction_impact': 'N/A',
-                'feature_names': feature_names
-            }
-            
-            # Calculer l'impact des features
-            for i in range(len(feature_names)):
-                impact = shap_vals[0][i] if len(shap_vals.shape) > 1 else shap_vals[i]
-                explanation['top_features'].append({
-                    'feature': feature_names[i],
-                    'impact': float(impact),
-                    'absolute_impact': abs(float(impact)),
-                    'value': float(transaction_data[0][i]) if transaction_data.shape[0] > 0 else 0
-                })
-            
-            # Trier par impact absolu et garder les 10 plus importantes
-            explanation['top_features'].sort(key=lambda x: x['absolute_impact'], reverse=True)
-            explanation['top_features'] = explanation['top_features'][:10]
-            
-            # Calculer l'impact global de la prédiction
-            total_impact = sum([abs(feat['impact']) for feat in explanation['top_features']])
-            explanation['prediction_impact'] = 'HIGH' if total_impact > 0.5 else 'MEDIUM' if total_impact > 0.2 else 'LOW'
-            
-            logging.info(f"🔍 Explication générée: {len(explanation['top_features'])} features, impact: {explanation['prediction_impact']}")
-            return explanation
-            
-        except Exception as shap_error:
-            logging.warning(f"⚠️ SHAP non disponible pour ce modèle: {shap_error}")
-            return {"info": "Explication non disponible pour ce modèle"}
-            
-    except Exception as e:
-        logging.error(f"❌ Erreur explicabilité: {e}")
-        return {"error": f"Erreur lors de l'explication: {str(e)}"}
-    
 def load_optimal_dataset():
     """Charge le dataset optimal de 500k transactions"""
     try:
@@ -268,111 +197,6 @@ def load_quantum_threats():
     except Exception as e:
         logging.warning(f"⚠️ Menaces quantiques non disponibles: {e}")
         return []
-
-def analyze_with_optimal_data(transaction_data, optimal_df):
-    """Analyse la transaction avec le dataset optimal"""
-    analysis = {
-        'similar_frauds_count': 0,
-        'pattern_matches': [],
-        'risk_indicators': [],
-        'confidence_boost': 1.0
-    }
-    
-    if optimal_df is not None:
-        try:
-            # Recherche de transactions similaires
-            amount = float(transaction_data.get('Amount', 0))
-            similar = optimal_df[
-                (optimal_df['amount'].between(amount * 0.5, amount * 1.5)) & 
-                (optimal_df['is_fraud'] == 1)
-            ]
-            
-            analysis['similar_frauds_count'] = len(similar)
-            if 'fraud_pattern' in optimal_df.columns:
-                analysis['pattern_matches'] = similar['fraud_pattern'].unique().tolist()[:5]
-            
-            # Boost de confiance basé sur les similarités
-            if len(similar) > 0:
-                analysis['confidence_boost'] = min(1.0 + (len(similar) * 0.1), 1.5)
-                
-        except Exception as e:
-            logging.warning(f"⚠️ Analyse optimale échouée: {e}")
-    
-    return analysis
-
-def detect_advanced_patterns(transaction_data, optimal_df):
-    """Détecte des patterns avancés de fraude"""
-    patterns = {
-        'quantum_risk': 0.0,
-        'behavioral_anomaly': 0.0,
-        'temporal_suspicion': 0.0,
-        'network_risk': 0.0
-    }
-    
-    try:
-        # Analyse du montant
-        amount = float(transaction_data.get('Amount', 0))
-        if amount > 100000:
-            patterns['quantum_risk'] += 0.3
-        elif amount > 50000:
-            patterns['quantum_risk'] += 0.2
-        
-        # Analyse temporelle
-        current_hour =datetime.datetime.now().hour
-        if current_hour in [2, 3, 4, 22, 23]:  # Heures suspects
-            patterns['temporal_suspicion'] += 0.4
-            
-        # Patterns comportementaux
-        origin_id = int(transaction_data.get('Origin_ID', 0))
-        if origin_id % 7 == 0:  # Pattern suspect
-            patterns['behavioral_anomaly'] += 0.2
-            
-    except Exception as e:
-        logging.warning(f"⚠️ Détection patterns avancés échouée: {e}")
-    
-    return patterns
-
-def fuse_enhanced_predictions(original, optimal, patterns, quantum_threats, optimal_data_ref=None):
-    """Fusionne toutes les analyses pour une décision finale"""
-    
-    # Récupérer la probabilité de base de la prédiction originale
-    base_probability = original.get('final_decision', {}).get('average_probability', 0.5)
-    if base_probability is None:
-        base_probability = 0.5
-
-         # Boost from optimal data analysis
-    enhanced_probability = base_probability
-    if optimal['similar_frauds_count'] > 0:
-        boost = 0.1 * min(optimal['similar_frauds_count'] / 10, 1.0)
-        enhanced_probability += boost
-        # Boost from pattern detection
-    pattern_boost = sum(patterns.values()) * 0.15
-    enhanced_probability += pattern_boost
-    
-    # Quantum threats influence
-    quantum_risk = len(quantum_threats) * 0.02
-    enhanced_probability += quantum_risk
-    
-    # Ajustement final
-    final_probability = min(max(enhanced_probability, 0.0), 1.0)
-    is_fraud = final_probability > FRAUD_THRESHOLD
-
-    # Mettre à jour la réponse originale avec les améliorations
-    original['final_decision']['average_probability'] = round(final_probability, 4)
-    original['final_decision']['prediction'] = "Fraud" if is_fraud else "Legitimate"
-    original['final_decision']['confidence'] = 'VERY_HIGH' if final_probability > 0.8 else 'HIGH' if final_probability > 0.6 else 'MEDIUM'
-
-    # Ajouter les métriques enhanced
-    original['enhanced_analysis'] = {
-        'similar_frauds_detected': optimal['similar_frauds_count'],
-        'pattern_matches': optimal['pattern_matches'],
-        'quantum_risk_score': round(patterns['quantum_risk'], 4),
-        'data_quality': 'OPTIMAL_500K' if optimal_data_ref is not None else 'STANDARD',
-        'analysis_depth': 'QUANTUM_ENHANCED',
-        'confidence_boost': optimal['confidence_boost']
-    }
-    
-    return original
 
 # Chargement du dataset optimal
 try:
@@ -513,7 +337,7 @@ pre_crime_system = PreCrimeDetector()
 data_simulator = DataSimulator()
 federated_system = FederatedIntelligence()
 bank_simulator = BankSimulator()
-basic_immune_system = ImmuneSystem()
+basic_immune_system = AdvancedImmuneSystem()
 business_metrics = BusinessMetrics()
 performance_reports = PerformanceReports()
 proactive_alerts = ProactiveAlertSystem()
@@ -620,45 +444,6 @@ def favicon():
 def home():
     return jsonify({"message": "Bienvenue sur l'API ! Cette route est fonctionnelle."}), 200
 
-#Def feautures 
-def extract_features(data):
-    """Extrait et transforme les features pour TOUS les modèles - VERSION CORRECTE"""
-    try:
-        amount = float(data['Amount'])
-        origin_id = int(data['Origin_ID'])
-        destination_id = int(data['Destination_ID'])
-        transaction_type = data['Transaction_Type'].upper()
-
-        # Features COMPLÈTES pour tous les modèles
-        features = {
-            'Amount': amount,
-            'Transaction_Ratio': amount / (origin_id + destination_id + 1),
-            'Log_Amount': np.log(amount + 1),
-            'Origin_Mod_Destination': origin_id * 2 + destination_id,
-            'Normalized_Amount': (amount - amount_mean) / amount_std if amount_std != 0 else 0,
-            
-            # Features de type de transaction (ONE-HOT ENCODING)
-            'Transaction_Type_Transfer': 1 if transaction_type == "TRANSFER" else 0,
-            'Transaction_Type_Withdrawal': 1 if transaction_type == "WITHDRAWAL" else 0,
-            'Transaction_Type_CASH_OUT': 1 if transaction_type == "CASH_OUT" else 0,
-            'Transaction_Type_CASH_IN': 1 if transaction_type == "CASH_IN" else 0,
-            'Transaction_Type_PAYMENT': 1 if transaction_type == "PAYMENT" else 0,
-            'Transaction_Type_DEBIT': 1 if transaction_type == "DEBIT" else 0,
-            
-            # IDs
-            'Origin_ID': origin_id,
-            'Destination_ID': destination_id
-        }
-        
-        # Création du DataFrame
-        df = pd.DataFrame([features])
-        logging.info(f"✅ Features créées: {df.shape} - Colonnes: {list(df.columns)}")
-        return df
-        
-    except Exception as e:
-        logging.error(f"❌ Erreur dans extract_features: {e}")
-        return None
-    
 # Route pour prédire une transaction
 
 @app.route('/predict', methods=['POST'])
