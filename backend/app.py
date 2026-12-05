@@ -254,6 +254,34 @@ except Exception as e:
 # Définir rf_model pour compatibilité avec le code existant
 rf_model = model
 
+
+def load_optional_model(filename):
+    model_path = os.path.join(BASE_DIR, "models", filename)
+    if not os.path.exists(model_path):
+        return None
+    try:
+        loaded_model = joblib.load(model_path)
+        logging.info(f"✅ Modèle optionnel chargé : {filename}")
+        return loaded_model
+    except Exception as error:
+        logging.warning(
+            f"⚠️ Impossible de charger le modèle optionnel {filename} : {error}"
+        )
+        return None
+
+
+ulb_rf_model = load_optional_model("rf_ulb_calibrated.pkl")
+if ulb_rf_model is None:
+    ulb_rf_model = load_optional_model("rf_ulb.pkl")
+
+ulb_xgb_model = load_optional_model("xgb_ulb_calibrated.pkl")
+if ulb_xgb_model is None:
+    ulb_xgb_model = load_optional_model("xgb_ulb.pkl")
+
+ulb_lgbm_model = load_optional_model("lgbm_ulb_calibrated.pkl")
+if ulb_lgbm_model is None:
+    ulb_lgbm_model = load_optional_model("lgbm_ulb.pkl")
+
 # ==== SYSTÈME DE VOTING ADAPTATIF ====
 adaptive_system = AdaptiveVotingSystem()
 performance_tracker = {
@@ -281,7 +309,10 @@ fraud_service = FraudDetectionService(
     pre_crime_system=pre_crime_system,
     dashboard=dashboard,
     amount_mean=amount_mean,
-    amount_std=amount_std
+    amount_std=amount_std,
+    ulb_rf_model=ulb_rf_model,
+    ulb_xgb_model=ulb_xgb_model,
+    ulb_lgbm_model=ulb_lgbm_model
 )
 
 

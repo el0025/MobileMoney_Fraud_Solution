@@ -45,6 +45,18 @@ function UserDashboard({ handleLogout }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+  const [useUlbMode, setUseUlbMode] = useState(false);
+
+  const buildUlbFeatures = (amount, originId, destinationId) => {
+    const seed = amount + originId * 3 + destinationId * 7;
+    const features = { Time: 0 };
+
+    for (let index = 1; index <= 28; index += 1) {
+      features[`V${index}`] = Math.tanh((seed + index * 17) / 37);
+    }
+
+    return features;
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -81,6 +93,17 @@ function UserDashboard({ handleLogout }) {
       device_id: transaction.Device_ID || "web_browser",
       country: "SN"
     };
+
+    if (useUlbMode) {
+      Object.assign(
+        backendData,
+        buildUlbFeatures(
+          backendData.Amount,
+          backendData.Origin_ID,
+          backendData.Destination_ID
+        )
+      );
+    }
     
     console.log("📤 Données envoyées au backend:", backendData);
     
@@ -280,6 +303,18 @@ function UserDashboard({ handleLogout }) {
 
             <form onSubmit={handleSubmit}>
               <Grid container spacing={3}>
+                <Grid item xs={12}>
+                  <label style={{ color: "#94a3b8" }}>
+                    <input
+                      type="checkbox"
+                      checked={useUlbMode}
+                      onChange={(e) => setUseUlbMode(e.target.checked)}
+                      style={{ marginRight: "8px" }}
+                    />
+                    Mode ULB (simulation Time + V1-V28)
+                  </label>
+                </Grid>
+
                 {/* Amount */}
                 <Grid item xs={12} md={6}>
                   <TextField
