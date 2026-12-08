@@ -7,3 +7,4 @@ Flask-SocketIO==5.5.1
 PyJWT==2.12.1
 pytest==9.2.0
 python-dotenv==1.2.1
+pydantic==2.14.4

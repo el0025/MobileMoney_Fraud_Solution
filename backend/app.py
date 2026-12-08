@@ -5,6 +5,7 @@ import joblib
 import os
 import logging
 import numpy as np
+from pathlib import Path
 from sklearn.metrics import accuracy_score, f1_score, classification_report
 import sqlite3
 import datetime
@@ -20,6 +21,7 @@ from services.fraud_service import (
     PredictionValidationError,
 )
 from config.settings import THRESHOLDS, get_regional_config
+from api_v2 import create_predict_v2_blueprint
 import bcrypt
 from dotenv import load_dotenv
 load_dotenv()
@@ -28,12 +30,18 @@ import jwt
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
-import sqlite3
+BASE_DIR = str(Path(__file__).resolve().parent)
+USERS_DB_PATH = os.getenv("USERS_DB_PATH", os.path.join(BASE_DIR, "users.db"))
+TRANSACTIONS_DB_PATH = os.getenv(
+    "TRANSACTIONS_DB_PATH",
+    os.path.join(BASE_DIR, "instance", "transactions.db"),
+)
+DB_NAME = USERS_DB_PATH
 
-conn = sqlite3.connect("users.db")
+conn = sqlite3.connect(USERS_DB_PATH)
 cursor = conn.cursor()
 
-cursor.execute("SELECT email, role FROM users")
+cursor.execute("SELECT 1")
 
 conn.close()
 
@@ -65,6 +73,9 @@ def require_token(f):
                 JWT_SECRET,
                 algorithms=["HS256"]
             )
+
+            if decoded.get("type") != "access":
+                return jsonify({"error": "Token invalide"}), 401
 
             request.user = decoded
 
@@ -108,8 +119,6 @@ def blacklist_token(token):
     conn.close()
 
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
 API_KEY = os.getenv("API_KEY")
 if not API_KEY:
     raise Exception("API_KEY manquante dans .env")
@@ -143,8 +152,10 @@ optimal_data = None
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-DATABASE_URL = os.getenv('DATABASE_URL', 'sqlite:///transactions.db')
+default_database_url = f"sqlite:///{Path(TRANSACTIONS_DB_PATH).as_posix()}"
+DATABASE_URL = os.getenv('DATABASE_URL', default_database_url)
 app = Flask(__name__)
+app.register_blueprint(create_predict_v2_blueprint(require_api_key))
 
 
 limiter = Limiter(
@@ -179,10 +190,10 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
 
 # ✅ Création automatique du dossier instance et de la base si elle n'existe pas
-os.makedirs("instance", exist_ok=True)
+instance_dir = os.path.join(BASE_DIR, "instance")
+os.makedirs(instance_dir, exist_ok=True)
 
-db_path = os.path.join("instance", "transactions.db")
-if not os.path.exists(db_path):
+if not os.path.exists(TRANSACTIONS_DB_PATH):
     with app.app_context():
         db.create_all()
         logging.info("✅ Base de données créée automatiquement car elle n'existait pas.")
@@ -190,8 +201,6 @@ else:
     logging.info("📁 Base de données existante détectée – aucune création nécessaire.")
 
 
-
-DB_NAME = "users.db"
 
 def init_db():
     conn = sqlite3.connect(DB_NAME)
@@ -217,7 +226,6 @@ def init_db():
     conn.close()
 
 # Chargement des modèles
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))  # Récupère le dossier du script
 MODEL_PATH = os.path.join(BASE_DIR, "models", "optimized_random_forest_model.pkl")
 
 try:
@@ -533,7 +541,7 @@ def download_report():
         columns_to_use = [col for col in expected_columns if col in df.columns]
         df = df[columns_to_use]
 
-        report_path = 'transactions_report.csv'
+        report_path = os.path.join(BASE_DIR, 'transactions_report.csv')
         df.to_csv(report_path, index=False)
 
         return send_file(report_path, as_attachment=True)
@@ -546,7 +554,7 @@ def download_report():
 @require_token
 @require_admin
 def delete_transactions():
-    conn = sqlite3.connect('instance/transactions.db')
+    conn = sqlite3.connect(TRANSACTIONS_DB_PATH)
     cursor = conn.cursor()
     cursor.execute("DELETE FROM transactions")
     conn.commit()
@@ -561,7 +569,7 @@ def mask_email(email):
 @require_token
 @require_admin
 def get_users():
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
 
     cursor.execute("SELECT email, role FROM users")
@@ -612,7 +620,7 @@ def delete_transaction(transaction_id):
 @require_admin
 def get_logs():
     try:
-        log_file_path = "app.log"  # Change si tu as un autre fichier de log
+        log_file_path = os.path.join(BASE_DIR, "app.log")
         if not os.path.exists(log_file_path):
             return jsonify({'logs': ["Aucun log disponible."]})
         with open(log_file_path, "r") as f:
@@ -662,7 +670,7 @@ def set_threshold():
 @require_admin
 def download_logs():
     try:
-        log_path = os.path.join("instance", "logs.txt")
+        log_path = os.path.join(BASE_DIR, "instance", "logs.txt")
         if os.path.exists(log_path):
             return send_file(log_path, as_attachment=True)
         else:
@@ -857,7 +865,7 @@ def register():
     hashed_pw = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode("utf-8")
 
     try:
-        conn = sqlite3.connect("users.db")
+        conn = sqlite3.connect(DB_NAME)
         cursor = conn.cursor()
 
         cursor.execute(
@@ -885,7 +893,7 @@ def login():
     if not email or not password:
         return jsonify({"error": "Email et password requis"}), 400
 
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
 
     cursor.execute("SELECT password, role FROM users WHERE email = ?", (email,))
@@ -899,12 +907,14 @@ def login():
         if bcrypt.checkpw(password.encode(), stored_password.encode("utf-8")):
 
             access_token = jwt.encode({
+                "type": "access",
                 "email": email,
                 "role": role,
                 "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=15)
             }, JWT_SECRET, algorithm="HS256")
 
             refresh_token = jwt.encode({
+                "type": "refresh",
                 "email": email,
                 "role": role,
                 "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=7)
@@ -956,7 +966,11 @@ def refresh():
     try:
         decoded = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
 
+        if decoded.get("type") != "refresh":
+            return jsonify({"error": "Token invalide"}), 401
+
         new_access = jwt.encode({
+            "type": "access",
             "email": decoded["email"],
             "role": decoded.get("role", "user"),
             "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=15)

@@ -68,6 +68,8 @@ def backend_app(tmp_path_factory):
         "FRONTEND_URL",
         "JWT_SECRET",
         "PYTHONIOENCODING",
+        "USERS_DB_PATH",
+        "TRANSACTIONS_DB_PATH",
     )
     original_environment = {
         name: os.environ.get(name) for name in environment_names
@@ -80,6 +82,8 @@ def backend_app(tmp_path_factory):
             "FRONTEND_URL": "http://localhost:3000",
             "JWT_SECRET": "test-jwt-secret-with-at-least-32-bytes",
             "PYTHONIOENCODING": "utf-8",
+            "USERS_DB_PATH": str(users_database),
+            "TRANSACTIONS_DB_PATH": str(transactions_database),
         }
     )
 

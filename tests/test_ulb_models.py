@@ -69,6 +69,7 @@ def test_predict_accepts_ulb_payload(backend_app):
     payload = data.iloc[0][ULB_FEATURES].astype(float).to_dict()
     access_token = jwt.encode(
         {
+            "type": "access",
             "email": "admin@test.local",
             "role": "admin",
             "exp": datetime.datetime.now(datetime.UTC)
