@@ -2,52 +2,17 @@ import axios from "axios";
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:5000";
 
-const STORAGE_KEYS = {
-  accessToken: "access_token",
-  refreshToken: "refresh_token",
-  user: "user",
-  role: "role",
-};
+let accessToken = null;
+let currentUser = null;
+let currentRole = null;
 
 const authHttp = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
 });
-
-function getStorage() {
-  if (typeof window === "undefined" || !window.localStorage) {
-    return null;
-  }
-
-  return window.localStorage;
-}
-
-function getStorageValue(key) {
-  const storage = getStorage();
-  return storage ? storage.getItem(key) : null;
-}
-
-function setStorageValue(key, value) {
-  const storage = getStorage();
-
-  if (!storage || value === undefined || value === null) {
-    return;
-  }
-
-  storage.setItem(key, value);
-}
-
-function removeStorageValue(key) {
-  const storage = getStorage();
-
-  if (!storage) {
-    return;
-  }
-
-  storage.removeItem(key);
-}
 
 function decodeBase64Url(value) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -56,11 +21,9 @@ function decodeBase64Url(value) {
   if (typeof window !== "undefined" && typeof window.atob === "function") {
     return window.atob(padded);
   }
-
   if (typeof atob === "function") {
     return atob(padded);
   }
-
   return "";
 }
 
@@ -70,158 +33,78 @@ function decodeJwtPayload(token) {
   }
 
   const parts = token.split(".");
-
   if (parts.length !== 3) {
     return null;
   }
 
   try {
-    const decoded = decodeBase64Url(parts[1]);
-    const jsonPayload = decodeURIComponent(
-      decoded
-        .split("")
-        .map((char) => `%${char.charCodeAt(0).toString(16).padStart(2, "0")}`)
-        .join("")
-    );
-
-    return JSON.parse(jsonPayload);
+    return JSON.parse(decodeBase64Url(parts[1]));
   } catch (error) {
-    try {
-      return JSON.parse(decodeBase64Url(parts[1]));
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
 export function getAccessToken() {
-  return getStorageValue(STORAGE_KEYS.accessToken);
-}
-
-export function getRefreshToken() {
-  return getStorageValue(STORAGE_KEYS.refreshToken);
-}
-
-export function getTokenPayload(token = getAccessToken()) {
-  return decodeJwtPayload(token);
+  return accessToken;
 }
 
 export function getCurrentUser() {
-  const payload = getTokenPayload();
-  return payload?.email || getStorageValue(STORAGE_KEYS.user);
+  return currentUser || decodeJwtPayload(accessToken)?.email || null;
 }
 
 export function getCurrentRole() {
-  const payload = getTokenPayload();
-  return payload?.role || getStorageValue(STORAGE_KEYS.role);
-}
-
-export function isTokenExpired(token = getAccessToken()) {
-  const payload = getTokenPayload(token);
-
-  if (!payload?.exp) {
-    return true;
-  }
-
-  return payload.exp * 1000 <= Date.now();
+  return currentRole || decodeJwtPayload(accessToken)?.role || null;
 }
 
 export function isAuthenticated() {
-  const token = getAccessToken();
-  return Boolean(token) && !isTokenExpired(token);
+  const payload = decodeJwtPayload(accessToken);
+  return Boolean(payload?.exp) && payload.exp * 1000 > Date.now();
 }
 
 export function saveAuthSession(session) {
-  const accessToken = session?.access_token || session?.accessToken;
-  const refreshToken = session?.refresh_token || session?.refreshToken;
-
-  if (!accessToken) {
+  const token = session?.access_token || session?.accessToken;
+  if (!token) {
     throw new Error("Access token missing from authentication response.");
   }
 
-  const payload = decodeJwtPayload(accessToken) || {};
-
-  setStorageValue(STORAGE_KEYS.accessToken, accessToken);
-
-  if (refreshToken) {
-    setStorageValue(STORAGE_KEYS.refreshToken, refreshToken);
-  }
-
-  if (payload.email) {
-    setStorageValue(STORAGE_KEYS.user, payload.email);
-  }
-
-  if (payload.role) {
-    setStorageValue(STORAGE_KEYS.role, payload.role);
-  }
+  const payload = decodeJwtPayload(token) || {};
+  accessToken = token;
+  currentUser = session.email || payload.email || session.user?.email || null;
+  currentRole = session.role || payload.role || session.user?.role || null;
 
   return {
-    accessToken,
-    refreshToken,
-    email: payload.email || null,
-    role: payload.role || null,
+    accessToken: token,
+    email: currentUser,
+    role: currentRole,
   };
 }
 
 export function clearAuthSession() {
-  removeStorageValue(STORAGE_KEYS.accessToken);
-  removeStorageValue(STORAGE_KEYS.refreshToken);
-  removeStorageValue(STORAGE_KEYS.user);
-  removeStorageValue(STORAGE_KEYS.role);
+  accessToken = null;
+  currentUser = null;
+  currentRole = null;
 }
 
-export async function login(emailOrCredentials, password) {
-  const credentials =
-    typeof emailOrCredentials === "object"
-      ? emailOrCredentials
-      : { email: emailOrCredentials, password };
-
-  const response = await authHttp.post("/login", {
-    email: credentials.email,
-    password: credentials.password,
-  });
-
+export async function login(email, password) {
+  const response = await authHttp.post("/login", { email, password });
   return saveAuthSession(response.data);
 }
 
 export async function refreshAccessToken() {
-  const refreshToken = getRefreshToken();
-
-  if (!refreshToken) {
-    clearAuthSession();
-    throw new Error("Refresh token missing.");
-  }
-
-  try {
-    const response = await authHttp.post("/refresh", {
-      refresh_token: refreshToken,
-    });
-
-    return saveAuthSession({
-      access_token: response.data?.access_token,
-      refresh_token: refreshToken,
-    });
-  } catch (error) {
-    clearAuthSession();
-    throw error;
-  }
+  const response = await authHttp.post("/refresh", {});
+  return saveAuthSession(response.data);
 }
 
 export async function logout() {
   const token = getAccessToken();
-
   try {
-    if (token) {
-      await authHttp.post(
-        "/logout",
-        {},
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-    }
+    await authHttp.post(
+      "/logout",
+      {},
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }
+    );
   } finally {
     clearAuthSession();
   }
@@ -229,11 +112,8 @@ export async function logout() {
 
 const authService = {
   getAccessToken,
-  getRefreshToken,
-  getTokenPayload,
   getCurrentUser,
   getCurrentRole,
-  isTokenExpired,
   isAuthenticated,
   saveAuthSession,
   clearAuthSession,

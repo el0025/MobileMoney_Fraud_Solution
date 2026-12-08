@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from services.redis_velocity import IdempotencyConflict
+from services.redis_velocity import IdempotencyConflict, RedisVelocityService
 from services.fraud_detectors import aggregate_decision, run_detectors
 
 
@@ -125,7 +125,12 @@ def create_predict_v2_blueprint(
             ), 422
 
         payload = validated.model_dump(mode="json")
-        snapshot = redis_service.get_velocity_snapshot(payload)
+        tenant_id = getattr(request, "tenant_id", "default")
+        tenant_redis_service = RedisVelocityService(
+            redis_client=redis_service.redis_client,
+            tenant_id=tenant_id,
+        )
+        snapshot = tenant_redis_service.get_velocity_snapshot(payload)
         detectors, reasons = run_detectors(payload, snapshot)
         decision = aggregate_decision(detectors, reasons)
 
@@ -151,7 +156,7 @@ def create_predict_v2_blueprint(
         }
 
         try:
-            replayed, response = redis_service.process_transaction(
+            replayed, response = tenant_redis_service.process_transaction(
                 payload,
                 response,
             )
@@ -167,6 +172,7 @@ def create_predict_v2_blueprint(
 
         if not replayed:
             evaluation = evaluation_model(
+                tenant_id=tenant_id,
                 transaction_id=payload["transaction_id"],
                 operation_type=payload["operation_type"],
                 sender_id=payload["sender_id"],

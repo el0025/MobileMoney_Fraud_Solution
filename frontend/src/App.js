@@ -37,15 +37,14 @@ function App() {
           return;
         }
 
-        if (authService.getRefreshToken()) {
+        try {
           const session = await authService.refreshAccessToken();
           applyCurrentSession(session);
-          return;
-        }
-
-        if (isMounted) {
-          setUser(null);
-          setRole(null);
+        } catch (refreshError) {
+          if (isMounted) {
+            setUser(null);
+            setRole(null);
+          }
         }
       } catch (sessionError) {
         if (isMounted) {

@@ -20,6 +20,7 @@ import { useNavigate } from "react-router-dom";
 function AdminPage({ onLogout }) {
   const [users, setUsers] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [reviewQueue, setReviewQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newThreshold, setNewThreshold] = useState("");
   const [thresholdSuccess, setThresholdSuccess] = useState(false);
@@ -50,10 +51,30 @@ function AdminPage({ onLogout }) {
     }
   }, []);
 
+  const fetchReviewQueue = useCallback(async () => {
+    try {
+      const response = await apiClient.get("/v2/transactions/review-queue");
+      setReviewQueue(response.data);
+    } catch (error) {
+      console.error("Erreur chargement file de revue :", error);
+    }
+  }, []);
+
   useEffect(() => {
     fetchUsers();
     fetchTransactions();
-  }, [fetchUsers, fetchTransactions]);
+    fetchReviewQueue();
+  }, [fetchUsers, fetchTransactions, fetchReviewQueue]);
+
+  const submitReview = async (transactionId, analystVerdict) => {
+    await apiClient.patch(
+      `/v2/transactions/${transactionId}/review`,
+      { analyst_verdict: analystVerdict }
+    );
+    setReviewQueue((current) =>
+      current.filter((item) => item.transaction_id !== transactionId)
+    );
+  };
 
   const handleDownloadLogs = async () => {
     try {
@@ -198,6 +219,60 @@ function AdminPage({ onLogout }) {
           </div>
           {thresholdSuccess && <p style={{ color: "green", marginTop: "10px" }}>✅ Seuil mis à jour avec succès.</p>}
           {thresholdError && <p style={{ color: "red", marginTop: "10px" }}>{thresholdError}</p>}
+        </CardContent>
+      </Card>
+
+      <Card style={{ backgroundColor: "#1e293b", marginTop: "30px" }}>
+        <CardContent>
+          <Typography variant="h6" gutterBottom>
+            File de revue manuelle
+          </Typography>
+          {reviewQueue.length === 0 ? (
+            <Typography style={{ color: "#94a3b8" }}>
+              Aucune transaction en attente.
+            </Typography>
+          ) : (
+            reviewQueue.map((item) => (
+              <div
+                key={item.transaction_id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginTop: "10px",
+                }}
+              >
+                <div>
+                  <Typography>{item.transaction_id}</Typography>
+                  <Typography style={{ color: "#94a3b8" }}>
+                    {item.operation_type} · {item.amount} {item.currency} ·
+                    score {item.score}
+                  </Typography>
+                </div>
+                <div>
+                  <Button
+                    variant="contained"
+                    color="error"
+                    onClick={() =>
+                      submitReview(item.transaction_id, "CONFIRMED_FRAUD")
+                    }
+                  >
+                    Confirmer Fraude
+                  </Button>
+                  <Button
+                    variant="contained"
+                    color="success"
+                    style={{ marginLeft: "10px" }}
+                    onClick={() =>
+                      submitReview(item.transaction_id, "FALSE_POSITIVE")
+                    }
+                  >
+                    Faux Positif
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
         </CardContent>
       </Card>
 

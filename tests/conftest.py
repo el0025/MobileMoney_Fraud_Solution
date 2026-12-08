@@ -64,6 +64,7 @@ def backend_app(tmp_path_factory):
     original_cwd = Path.cwd()
     environment_names = (
         "API_KEY",
+        "COOKIE_SECURE",
         "DATABASE_URL",
         "FRONTEND_URL",
         "JWT_SECRET",
@@ -78,6 +79,7 @@ def backend_app(tmp_path_factory):
     os.environ.update(
         {
             "API_KEY": "test-api-key",
+            "COOKIE_SECURE": "false",
             "DATABASE_URL": f"sqlite:///{transactions_database.as_posix()}",
             "FRONTEND_URL": "http://localhost:3000",
             "JWT_SECRET": "test-jwt-secret-with-at-least-32-bytes",
@@ -100,6 +102,7 @@ def backend_app(tmp_path_factory):
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
         module.app.config.update(TESTING=True)
+        module.limiter.enabled = False
         yield module
     finally:
         os.chdir(original_cwd)
