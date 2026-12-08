@@ -20,6 +20,8 @@ from pydantic import (
     model_validator,
 )
 
+from services.redis_velocity import IdempotencyConflict
+
 
 class OperationType(str, Enum):
     PAYIN = "PAYIN"
@@ -91,7 +93,7 @@ class PredictV2Request(BaseModel):
         return self
 
 
-def create_predict_v2_blueprint(require_api_key):
+def create_predict_v2_blueprint(require_api_key, redis_service):
     blueprint = Blueprint("predict_v2", __name__)
 
     @blueprint.route("/v2/predict", methods=["POST"])
@@ -102,7 +104,7 @@ def create_predict_v2_blueprint(require_api_key):
             return jsonify({"error": "JSON body required"}), 400
 
         try:
-            PredictV2Request.model_validate(body)
+            validated = PredictV2Request.model_validate(body)
         except ValidationError as error:
             return jsonify(
                 {
@@ -115,41 +117,54 @@ def create_predict_v2_blueprint(require_api_key):
                 }
             ), 422
 
-        return jsonify(
-            {
-                "transaction_id": body["transaction_id"],
-                "score": 0,
-                "risk_level": "LOW",
-                "decision": "APPROVE",
-                "recommended_action": "ALLOW",
-                "reasons": [],
-                "detectors": {
-                    "pass_through": {
-                        "triggered": False,
-                        "score": 0.0,
-                        "signals": [],
-                    },
-                    "sim_swap": {
-                        "triggered": False,
-                        "score": 0.0,
-                        "signals": [],
-                    },
-                    "social_engineering": {
-                        "triggered": False,
-                        "score": 0.0,
-                        "signals": [],
-                    },
-                    "agent_collusion": {
-                        "triggered": False,
-                        "score": 0.0,
-                        "signals": [],
-                    },
+        payload = validated.model_dump(mode="json")
+        response = {
+            "transaction_id": payload["transaction_id"],
+            "score": 0,
+            "risk_level": "LOW",
+            "decision": "APPROVE",
+            "recommended_action": "ALLOW",
+            "reasons": [],
+            "detectors": {
+                "pass_through": {
+                    "triggered": False,
+                    "score": 0.0,
+                    "signals": [],
                 },
-                "generated_at": datetime.now(timezone.utc)
-                .isoformat()
-                .replace("+00:00", "Z"),
-                "schema_version": "2.0",
-            }
-        ), 200
+                "sim_swap": {
+                    "triggered": False,
+                    "score": 0.0,
+                    "signals": [],
+                },
+                "social_engineering": {
+                    "triggered": False,
+                    "score": 0.0,
+                    "signals": [],
+                },
+                "agent_collusion": {
+                    "triggered": False,
+                    "score": 0.0,
+                    "signals": [],
+                },
+            },
+            "generated_at": datetime.now(timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z"),
+            "schema_version": "2.0",
+        }
+
+        try:
+            _, response = redis_service.process_transaction(payload, response)
+        except IdempotencyConflict:
+            return jsonify(
+                {
+                    "error": "conflict",
+                    "message": (
+                        "transaction_id already used with a different payload"
+                    ),
+                }
+            ), 409
+
+        return jsonify(response), 200
 
     return blueprint

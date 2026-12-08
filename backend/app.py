@@ -22,6 +22,7 @@ from services.fraud_service import (
 )
 from config.settings import THRESHOLDS, get_regional_config
 from api_v2 import create_predict_v2_blueprint
+from services.redis_velocity import RedisVelocityService
 import bcrypt
 from dotenv import load_dotenv
 load_dotenv()
@@ -155,7 +156,10 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 default_database_url = f"sqlite:///{Path(TRANSACTIONS_DB_PATH).as_posix()}"
 DATABASE_URL = os.getenv('DATABASE_URL', default_database_url)
 app = Flask(__name__)
-app.register_blueprint(create_predict_v2_blueprint(require_api_key))
+redis_velocity_service = RedisVelocityService()
+app.register_blueprint(
+    create_predict_v2_blueprint(require_api_key, redis_velocity_service)
+)
 
 
 limiter = Limiter(
