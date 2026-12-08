@@ -50,6 +50,114 @@ class RedisVelocityService:
         )
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
+    def get_velocity_snapshot(self, payload):
+        sender_id = payload["sender_id"]
+        receiver_id = payload.get("receiver_id")
+        agent_id = payload.get("agent_id")
+        device_id = payload["device_id"]
+
+        sender_prefix = self._key("user", sender_id)
+        device_prefix = self._key("device", device_id)
+
+        sender = {
+            "txn_count_1h": int(
+                self.redis_client.get(f"{sender_prefix}:txn_count_1h")
+                or 0
+            ),
+            "txn_amount_1h": float(
+                self.redis_client.get(f"{sender_prefix}:txn_amount_1h")
+                or 0
+            ),
+            "new_beneficiaries_24h": int(
+                self.redis_client.get(
+                    f"{sender_prefix}:new_beneficiaries_24h"
+                )
+                or 0
+            ),
+            "sim_changes_24h": int(
+                self.redis_client.get(f"{sender_prefix}:sim_changes_24h")
+                or 0
+            ),
+            "password_resets_24h": int(
+                self.redis_client.get(
+                    f"{sender_prefix}:password_resets_24h"
+                )
+                or 0
+            ),
+            "beneficiaries_7d": self.redis_client.smembers(
+                f"{sender_prefix}:beneficiaries_7d"
+            )
+            or set(),
+            "last_payin": self.redis_client.hgetall(
+                f"{sender_prefix}:last_payin"
+            )
+            or {},
+        }
+        if receiver_id:
+            sender["is_new_beneficiary"] = not self.redis_client.sismember(
+                f"{sender_prefix}:beneficiaries_7d",
+                receiver_id,
+            )
+        else:
+            sender["is_new_beneficiary"] = False
+
+        device = {
+            "accounts_24h": self.redis_client.scard(
+                f"{device_prefix}:accounts_24h"
+            )
+            or 0,
+            "failed_auths_1h": int(
+                self.redis_client.get(f"{device_prefix}:failed_auths_1h")
+                or 0
+            ),
+        }
+
+        agent = {
+            "reversals_24h": 0,
+            "cashout_amount_1h": 0.0,
+            "high_value_cashouts_1h": 0,
+            "senders_24h": 0,
+            "new_senders_7d": 0,
+        }
+        if agent_id:
+            agent_prefix = self._key("agent", agent_id)
+            agent = {
+                "reversals_24h": int(
+                    self.redis_client.get(
+                        f"{agent_prefix}:reversals_24h"
+                    )
+                    or 0
+                ),
+                "cashout_amount_1h": float(
+                    self.redis_client.get(
+                        f"{agent_prefix}:cashout_amount_1h"
+                    )
+                    or 0
+                ),
+                "high_value_cashouts_1h": int(
+                    self.redis_client.get(
+                        f"{agent_prefix}:high_value_cashouts_1h"
+                    )
+                    or 0
+                ),
+                "senders_24h": self.redis_client.scard(
+                    f"{agent_prefix}:senders_24h"
+                )
+                or 0,
+                "new_senders_7d": int(
+                    self.redis_client.get(
+                        f"{agent_prefix}:new_senders_7d"
+                    )
+                    or 0
+                ),
+            }
+
+        return {
+            "sender": sender,
+            "device": device,
+            "agent": agent,
+        }
+
     def process_transaction(self, payload, response):
         transaction_id = payload["transaction_id"]
         payload_hash = self._payload_hash(payload)

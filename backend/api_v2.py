@@ -21,6 +21,7 @@ from pydantic import (
 )
 
 from services.redis_velocity import IdempotencyConflict
+from services.fraud_detectors import aggregate_decision, run_detectors
 
 
 class OperationType(str, Enum):
@@ -118,34 +119,24 @@ def create_predict_v2_blueprint(require_api_key, redis_service):
             ), 422
 
         payload = validated.model_dump(mode="json")
+        snapshot = redis_service.get_velocity_snapshot(payload)
+        detectors, reasons = run_detectors(payload, snapshot)
+        decision = aggregate_decision(detectors, reasons)
+
         response = {
             "transaction_id": payload["transaction_id"],
-            "score": 0,
-            "risk_level": "LOW",
-            "decision": "APPROVE",
-            "recommended_action": "ALLOW",
-            "reasons": [],
+            "score": decision["score"],
+            "risk_level": decision["risk_level"],
+            "decision": decision["decision"],
+            "recommended_action": decision["recommended_action"],
+            "reasons": reasons,
             "detectors": {
-                "pass_through": {
-                    "triggered": False,
-                    "score": 0.0,
-                    "signals": [],
-                },
-                "sim_swap": {
-                    "triggered": False,
-                    "score": 0.0,
-                    "signals": [],
-                },
-                "social_engineering": {
-                    "triggered": False,
-                    "score": 0.0,
-                    "signals": [],
-                },
-                "agent_collusion": {
-                    "triggered": False,
-                    "score": 0.0,
-                    "signals": [],
-                },
+                name: {
+                    "triggered": detector["triggered"],
+                    "score": detector["score"],
+                    "signals": detector["signals"],
+                }
+                for name, detector in detectors.items()
             },
             "generated_at": datetime.now(timezone.utc)
             .isoformat()

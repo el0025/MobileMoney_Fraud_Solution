@@ -56,7 +56,7 @@ def test_v2_predict_nominal(backend_app):
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["transaction_id"] == "txn-v2-001"
-    assert payload["score"] == 0
+    assert payload["score"] < 45
     assert payload["risk_level"] == "LOW"
     assert payload["decision"] == "APPROVE"
     assert payload["recommended_action"] == "ALLOW"
