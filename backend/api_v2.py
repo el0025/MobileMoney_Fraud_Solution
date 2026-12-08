@@ -94,10 +94,16 @@ class PredictV2Request(BaseModel):
         return self
 
 
-def create_predict_v2_blueprint(require_api_key, redis_service):
+def create_predict_v2_blueprint(
+    require_api_key,
+    redis_service,
+    db,
+    evaluation_model,
+):
     blueprint = Blueprint("predict_v2", __name__)
 
     @blueprint.route("/v2/predict", methods=["POST"])
+    @blueprint.route("/predict", methods=["POST"])
     @require_api_key
     def predict_v2():
         body = request.get_json(silent=True)
@@ -145,7 +151,10 @@ def create_predict_v2_blueprint(require_api_key, redis_service):
         }
 
         try:
-            _, response = redis_service.process_transaction(payload, response)
+            replayed, response = redis_service.process_transaction(
+                payload,
+                response,
+            )
         except IdempotencyConflict:
             return jsonify(
                 {
@@ -155,6 +164,29 @@ def create_predict_v2_blueprint(require_api_key, redis_service):
                     ),
                 }
             ), 409
+
+        if not replayed:
+            evaluation = evaluation_model(
+                transaction_id=payload["transaction_id"],
+                operation_type=payload["operation_type"],
+                sender_id=payload["sender_id"],
+                receiver_id=payload.get("receiver_id"),
+                agent_id=payload.get("agent_id"),
+                amount=payload["amount"],
+                currency=payload["currency"],
+                balance_before=payload["balance_before"],
+                sim_age_hours=payload["sim_age_hours"],
+                device_id=payload["device_id"],
+                account_profile=payload["account_profile"],
+                score=response["score"],
+                risk_level=response["risk_level"],
+                decision=response["decision"],
+                recommended_action=response["recommended_action"],
+                reasons=response["reasons"],
+                detectors=response["detectors"],
+            )
+            db.session.add(evaluation)
+            db.session.commit()
 
         return jsonify(response), 200
 

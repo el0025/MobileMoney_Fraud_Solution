@@ -23,9 +23,6 @@ ALLOWED_TRANSACTION_TYPES = {
     "DEBIT",
 }
 
-ULB_FEATURES = ["Time", *[f"V{i}" for i in range(1, 29)], "Amount"]
-
-
 class PredictionValidationError(ValueError):
     def __init__(self, details):
         self.details = details if isinstance(details, list) else [details]
@@ -49,10 +46,7 @@ class FraudDetectionService:
         pre_crime_system: PreCrimeDetector,
         dashboard: RealTimeDashboard,
         amount_mean: float,
-        amount_std: float,
-        ulb_rf_model=None,
-        ulb_xgb_model=None,
-        ulb_lgbm_model=None
+        amount_std: float
     ):
 
         self.rf_model = rf_model
@@ -66,10 +60,6 @@ class FraudDetectionService:
         self.amount_mean = amount_mean
         self.amount_std = amount_std
 
-        self.ulb_rf_model = ulb_rf_model
-        self.ulb_xgb_model = ulb_xgb_model
-        self.ulb_lgbm_model = ulb_lgbm_model
-
         self.reasoning_engine = ReasoningEngine()
         self.risk_engine = RiskEngine()
     
@@ -78,26 +68,6 @@ class FraudDetectionService:
         self.xgb_explainer = self._initialize_explainer(self.xgb_model, "XGBoost")
         self.lgbm_explainer = self._initialize_explainer(self.lgbm_model, "LightGBM")
 
-        self.ulb_rf_explainer = self._initialize_explainer(
-            self.ulb_rf_model,
-            "RandomForestULB",
-        )
-        self.ulb_xgb_explainer = self._initialize_explainer(
-            self.ulb_xgb_model,
-            "XGBoostULB",
-        )
-        self.ulb_lgbm_explainer = self._initialize_explainer(
-            self.ulb_lgbm_model,
-            "LightGBMULB",
-        )
-        self.ulb_models_available = all(
-            model is not None
-            for model in (
-                self.ulb_rf_model,
-                self.ulb_xgb_model,
-                self.ulb_lgbm_model,
-            )
-        )
 
     # ------------------------------------------------
     # SAFE SHAP INITIALIZATION
@@ -328,45 +298,6 @@ class FraudDetectionService:
 
         return pd.DataFrame([features])
 
-    @staticmethod
-    def _is_ulb_payload(data):
-        if not isinstance(data, dict):
-            return False
-        required = ["Time", "Amount", *[f"V{i}" for i in range(1, 29)]]
-        return all(field in data for field in required)
-
-    def _validate_ulb_data(self, data: dict) -> dict:
-        errors = []
-        time_value = self._parse_float_field(data, "Time", errors)
-        amount = self._parse_float_field(data, "Amount", errors)
-
-        pca_values = {}
-        for index in range(1, 29):
-            pca_values[f"V{index}"] = self._parse_float_field(
-                data,
-                f"V{index}",
-                errors,
-            )
-
-        if amount is not None and amount <= 0:
-            errors.append("Amount must be greater than 0")
-
-        if errors:
-            raise PredictionValidationError(errors)
-
-        normalized = dict(data)
-        normalized["Time"] = time_value
-        normalized["Amount"] = amount
-        normalized.update(pca_values)
-        return normalized
-
-    def extract_ulb_features(self, data: dict) -> pd.DataFrame:
-        validated_data = self._validate_ulb_data(data)
-        return pd.DataFrame(
-            [{feature: validated_data[feature] for feature in ULB_FEATURES}]
-        )
-
-
     # ------------------------------------------------
     # MAIN ANALYSIS
     # ------------------------------------------------
@@ -374,40 +305,21 @@ class FraudDetectionService:
 
         logging.info("FraudDetectionService.analyze_transaction")
 
-        ulb_mode = self.ulb_models_available and self._is_ulb_payload(data)
+        validated_data = self._validate_transaction_data(data)
+        df_features = self.extract_features(validated_data)
 
-        if ulb_mode:
-            validated_data = self._validate_ulb_data(data)
-            df_features = self.extract_ulb_features(validated_data)
+        amount = validated_data["Amount"]
+        origin_id = validated_data["Origin_ID"]
+        destination_id = validated_data["Destination_ID"]
+        transaction_type = validated_data["Transaction_Type"]
+        user_id = validated_data.get("user_id", f"user_{origin_id}")
 
-            amount = validated_data["Amount"]
-            origin_id = 0
-            destination_id = 0
-            transaction_type = "TRANSFER"
-            user_id = validated_data.get("user_id", "ulb_request")
-
-            rf_model = self.ulb_rf_model
-            xgb_model = self.ulb_xgb_model
-            lgbm_model = self.ulb_lgbm_model
-            rf_explainer = self.ulb_rf_explainer
-            xgb_explainer = self.ulb_xgb_explainer
-            lgbm_explainer = self.ulb_lgbm_explainer
-        else:
-            validated_data = self._validate_transaction_data(data)
-            df_features = self.extract_features(validated_data)
-
-            amount = validated_data["Amount"]
-            origin_id = validated_data["Origin_ID"]
-            destination_id = validated_data["Destination_ID"]
-            transaction_type = validated_data["Transaction_Type"]
-            user_id = validated_data.get("user_id", f"user_{origin_id}")
-
-            rf_model = self.rf_model
-            xgb_model = self.xgb_model
-            lgbm_model = self.lgbm_model
-            rf_explainer = self.rf_explainer
-            xgb_explainer = self.xgb_explainer
-            lgbm_explainer = self.lgbm_explainer
+        rf_model = self.rf_model
+        xgb_model = self.xgb_model
+        lgbm_model = self.lgbm_model
+        rf_explainer = self.rf_explainer
+        xgb_explainer = self.xgb_explainer
+        lgbm_explainer = self.lgbm_explainer
 
         # Behavior analysis
         pre_crime_result = self.pre_crime_system.analyze_user_behavior(

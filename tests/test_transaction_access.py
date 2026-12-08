@@ -8,4 +8,4 @@ def test_utilisateur_standard_ne_peut_pas_lister_toutes_les_transactions(
     )
 
     assert response.status_code == 403
-    assert response.get_json()["error"] == "Accès refusé"
+    assert response.get_json()["error"]

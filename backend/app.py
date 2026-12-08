@@ -66,7 +66,7 @@ def require_token(f):
             return jsonify({"error": "Token vide"}), 401
 
         if is_token_blacklisted(token):
-            return jsonify({"error": "Token révoqué"}), 401
+            return jsonify({"error": "Token rÃ©voquÃ©"}), 401
 
         try:
             decoded = jwt.decode(
@@ -81,7 +81,7 @@ def require_token(f):
             request.user = decoded
 
         except jwt.ExpiredSignatureError:
-            return jsonify({"error": "Token expiré"}), 401
+            return jsonify({"error": "Token expirÃ©"}), 401
 
         except jwt.InvalidTokenError:
             return jsonify({"error": "Token invalide"}), 401
@@ -94,10 +94,10 @@ def require_admin(f):
     def wrapper(*args, **kwargs):
 
         if not hasattr(request, "user"):
-            return jsonify({"error": "Non authentifié"}), 401
+            return jsonify({"error": "Non authentifiÃ©"}), 401
 
         if request.user.get("role", "") != "admin":
-            return jsonify({"error": "Accès refusé"}), 403
+            return jsonify({"error": "AccÃ¨s refusÃ©"}), 403
 
         return f(*args, **kwargs)
 
@@ -143,10 +143,10 @@ def require_api_key(f):
     return wrapper
 
 
-# Seuil configurable (valeur par défaut : 0.35)
+# Seuil configurable (valeur par dÃ©faut : 0.35)
 FRAUD_THRESHOLD = 0.35
 
-# Les jeux de données et fonctionnalités associées sont isolés dans experimental/.
+# Les jeux de donnÃ©es et fonctionnalitÃ©s associÃ©es sont isolÃ©s dans experimental/.
 optimal_data = None
 
 # Configuration de l'application
@@ -157,9 +157,6 @@ default_database_url = f"sqlite:///{Path(TRANSACTIONS_DB_PATH).as_posix()}"
 DATABASE_URL = os.getenv('DATABASE_URL', default_database_url)
 app = Flask(__name__)
 redis_velocity_service = RedisVelocityService()
-app.register_blueprint(
-    create_predict_v2_blueprint(require_api_key, redis_velocity_service)
-)
 
 
 limiter = Limiter(
@@ -178,7 +175,7 @@ CORS(
     resources={
         r"/*": {
             "origins": [FRONTEND_URL],
-            "methods": ["GET", "POST", "PUT", "DELETE"],
+            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE"],
             "allow_headers": ["Content-Type", "Authorization", "x-api-key"]
         }
     }
@@ -193,16 +190,92 @@ app.config['SQLALCHEMY_DATABASE_URI'] = DATABASE_URL
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
 
-# ✅ Création automatique du dossier instance et de la base si elle n'existe pas
+
+class FraudEvaluationV2(db.Model):
+    __tablename__ = "fraud_evaluations_v2"
+
+    id = db.Column(db.Integer, primary_key=True)
+    transaction_id = db.Column(db.String(128), unique=True, nullable=False)
+    operation_type = db.Column(db.String(32), nullable=False)
+    sender_id = db.Column(db.String(128), nullable=False)
+    receiver_id = db.Column(db.String(128), nullable=True)
+    agent_id = db.Column(db.String(128), nullable=True)
+    amount = db.Column(db.Float, nullable=False)
+    currency = db.Column(db.String(3), nullable=False)
+    balance_before = db.Column(db.Float, nullable=False)
+    sim_age_hours = db.Column(db.Integer, nullable=False)
+    device_id = db.Column(db.String(128), nullable=False)
+    account_profile = db.Column(db.String(32), nullable=False)
+    score = db.Column(db.Integer, nullable=False)
+    risk_level = db.Column(db.String(16), nullable=False)
+    decision = db.Column(db.String(16), nullable=False)
+    recommended_action = db.Column(db.String(16), nullable=False)
+    reasons = db.Column(db.JSON, nullable=False)
+    detectors = db.Column(db.JSON, nullable=False)
+    analyst_verdict = db.Column(db.String(32), nullable=True)
+    created_at = db.Column(
+        db.DateTime,
+        default=db.func.current_timestamp(),
+        nullable=False,
+    )
+
+
+@app.route('/v2/transactions/<transaction_id>/review', methods=['PATCH'])
+@require_token
+@require_admin
+def review_v2_transaction(transaction_id):
+    data = request.get_json(silent=True) or {}
+    analyst_verdict = data.get("analyst_verdict")
+    if analyst_verdict not in {"CONFIRMED_FRAUD", "FALSE_POSITIVE"}:
+        return jsonify(
+            {
+                "error": "analyst_verdict must be "
+                "CONFIRMED_FRAUD or FALSE_POSITIVE"
+            }
+        ), 400
+
+    evaluation = FraudEvaluationV2.query.filter_by(
+        transaction_id=transaction_id
+    ).first()
+    if evaluation is None:
+        return jsonify({"error": "Transaction not found"}), 404
+
+    evaluation.analyst_verdict = analyst_verdict
+    db.session.commit()
+    logging.info(
+        "[REVIEW] transaction=%s verdict=%s reviewer=%s",
+        transaction_id,
+        analyst_verdict,
+        request.user.get("email"),
+    )
+
+    return jsonify(
+        {
+            "transaction_id": transaction_id,
+            "analyst_verdict": analyst_verdict,
+        }
+    ), 200
+
+
+app.register_blueprint(
+    create_predict_v2_blueprint(
+        require_api_key,
+        redis_velocity_service,
+        db,
+        FraudEvaluationV2,
+    )
+)
+
+# âœ… CrÃ©ation automatique du dossier instance et de la base si elle n'existe pas
 instance_dir = os.path.join(BASE_DIR, "instance")
 os.makedirs(instance_dir, exist_ok=True)
 
 if not os.path.exists(TRANSACTIONS_DB_PATH):
     with app.app_context():
         db.create_all()
-        logging.info("✅ Base de données créée automatiquement car elle n'existait pas.")
+        logging.info("âœ… Base de donnÃ©es crÃ©Ã©e automatiquement car elle n'existait pas.")
 else:
-    logging.info("📁 Base de données existante détectée – aucune création nécessaire.")
+    logging.info("ðŸ“ Base de donnÃ©es existante dÃ©tectÃ©e â€“ aucune crÃ©ation nÃ©cessaire.")
 
 
 
@@ -229,41 +302,41 @@ def init_db():
     conn.commit()
     conn.close()
 
-# Chargement des modèles
+# Chargement des modÃ¨les
 MODEL_PATH = os.path.join(BASE_DIR, "models", "optimized_random_forest_model.pkl")
 
 try:
     normalization_path = os.path.join(BASE_DIR, "models", "normalization_params.pkl")
     amount_mean, amount_std = joblib.load(normalization_path)
-    logging.info("✅ Paramètres de normalisation chargés avec succès.")
+    logging.info("âœ… ParamÃ¨tres de normalisation chargÃ©s avec succÃ¨s.")
 except Exception as e:
-    amount_mean, amount_std = 0, 1  # Valeurs par défaut de secours
-    logging.warning(f"⚠️ Impossible de charger les paramètres de normalisation : {e}")
+    amount_mean, amount_std = 0, 1  # Valeurs par dÃ©faut de secours
+    logging.warning(f"âš ï¸ Impossible de charger les paramÃ¨tres de normalisation : {e}")
 
 try:
     model = joblib.load(MODEL_PATH)
-    logging.info("✅ Modèle Random Forest chargé avec succès.")
-    print("✅ Modèle chargé avec succès :", model)
+    logging.info("âœ… ModÃ¨le Random Forest chargÃ© avec succÃ¨s.")
+    print("âœ… ModÃ¨le chargÃ© avec succÃ¨s :", model)
 except Exception as e:
-    logging.error(f"❌ Erreur lors du chargement du modèle : {e}")
+    logging.error(f"âŒ Erreur lors du chargement du modÃ¨le : {e}")
     model = None 
 
-# Chargement des modèles optimisés
+# Chargement des modÃ¨les optimisÃ©s
 try:
     xgb_model = joblib.load(os.path.join(BASE_DIR, "models", "xgb_model_optimized.pkl"))
-    logging.info("✅ Modèle XGBoost optimisé chargé avec succès.")
+    logging.info("âœ… ModÃ¨le XGBoost optimisÃ© chargÃ© avec succÃ¨s.")
 except Exception as e:
     xgb_model = None
-    logging.warning(f"⚠️ Erreur lors du chargement du modèle XGBoost optimisé : {e}")
+    logging.warning(f"âš ï¸ Erreur lors du chargement du modÃ¨le XGBoost optimisÃ© : {e}")
 
 try:
     lgbm_model = joblib.load(os.path.join(BASE_DIR, "models", "lgbm_model_optimized.pkl"))
-    logging.info("✅ Modèle LightGBM optimisé chargé avec succès.")
+    logging.info("âœ… ModÃ¨le LightGBM optimisÃ© chargÃ© avec succÃ¨s.")
 except Exception as e:
     lgbm_model = None
-    logging.warning(f"⚠️ Erreur lors du chargement du modèle LightGBM optimisé : {e}")
+    logging.warning(f"âš ï¸ Erreur lors du chargement du modÃ¨le LightGBM optimisÃ© : {e}")
 
-# Définir rf_model pour compatibilité avec le code existant
+# DÃ©finir rf_model pour compatibilitÃ© avec le code existant
 rf_model = model
 
 
@@ -273,28 +346,16 @@ def load_optional_model(filename):
         return None
     try:
         loaded_model = joblib.load(model_path)
-        logging.info(f"✅ Modèle optionnel chargé : {filename}")
+        logging.info(f"âœ… ModÃ¨le optionnel chargÃ© : {filename}")
         return loaded_model
     except Exception as error:
         logging.warning(
-            f"⚠️ Impossible de charger le modèle optionnel {filename} : {error}"
+            f"âš ï¸ Impossible de charger le modÃ¨le optionnel {filename} : {error}"
         )
         return None
 
 
-ulb_rf_model = load_optional_model("rf_ulb_calibrated.pkl")
-if ulb_rf_model is None:
-    ulb_rf_model = load_optional_model("rf_ulb.pkl")
-
-ulb_xgb_model = load_optional_model("xgb_ulb_calibrated.pkl")
-if ulb_xgb_model is None:
-    ulb_xgb_model = load_optional_model("xgb_ulb.pkl")
-
-ulb_lgbm_model = load_optional_model("lgbm_ulb_calibrated.pkl")
-if ulb_lgbm_model is None:
-    ulb_lgbm_model = load_optional_model("lgbm_ulb.pkl")
-
-# ==== SYSTÈME DE VOTING ADAPTATIF ====
+# ==== SYSTÃˆME DE VOTING ADAPTATIF ====
 adaptive_system = AdaptiveVotingSystem()
 performance_tracker = {
     'true_labels': [],
@@ -321,14 +382,11 @@ fraud_service = FraudDetectionService(
     pre_crime_system=pre_crime_system,
     dashboard=dashboard,
     amount_mean=amount_mean,
-    amount_std=amount_std,
-    ulb_rf_model=ulb_rf_model,
-    ulb_xgb_model=ulb_xgb_model,
-    ulb_lgbm_model=ulb_lgbm_model
+    amount_std=amount_std
 )
 
 
-# Modèle pour la base de données
+# ModÃ¨le pour la base de donnÃ©es
 class Transaction(db.Model):
     __tablename__ = 'transactions'
     id = db.Column(db.Integer, primary_key=True)
@@ -373,7 +431,7 @@ class Transaction(db.Model):
                 'date': self.date.strftime('%Y-%m-%d %H:%M:%S') if self.date else None
             }
         except Exception as e:
-            logging.warning(f"⛔ Erreur dans to_dict() : {e}")
+            logging.warning(f"â›” Erreur dans to_dict() : {e}")
             return {}
 
 # SECTION POUR LES ROUTES 
@@ -381,16 +439,16 @@ class Transaction(db.Model):
 # Favicon
 @app.route('/favicon.ico')
 def favicon():
-    return '', 204  # Réponse vide avec le code 204 (No Content)
+    return '', 204  # RÃ©ponse vide avec le code 204 (No Content)
 
 # json
 @app.route('/')
 def home():
     return jsonify({"message": "Bienvenue sur l'API ! Cette route est fonctionnelle."}), 200
 
-# Route pour prédire une transaction
+# Route pour prÃ©dire une transaction
 
-@app.route('/predict', methods=['POST'])
+@app.route('/v1/predict', methods=['POST'])
 @limiter.limit("30 per minute")
 @require_api_key
 @require_token
@@ -411,10 +469,10 @@ def predict_enhanced():
         }), 503
 
     except Exception as e:
-        logging.error(f"❌ predict error: {e}", exc_info=True)
+        logging.error(f"âŒ predict error: {e}", exc_info=True)
         return jsonify({"error": "Prediction failed"}), 500
     
-# Route pour récupérer toutes les transactions
+# Route pour rÃ©cupÃ©rer toutes les transactions
 
 @app.route('/transactions', methods=['GET'])
 @require_token
@@ -433,8 +491,8 @@ def get_transactions():
             try:
                 results.append(t.to_dict())
             except Exception as e:
-                logging.warning(f"⛔ Erreur lors de la conversion d'une transaction : {e}")
-                logging.warning(f"Transaction ignorée : {t}")
+                logging.warning(f"â›” Erreur lors de la conversion d'une transaction : {e}")
+                logging.warning(f"Transaction ignorÃ©e : {t}")
 
         return jsonify({
             'transactions': results,
@@ -444,10 +502,10 @@ def get_transactions():
         })
 
     except Exception as e:
-        logging.error(f"❌ Erreur dans /transactions : {e}")
-        return jsonify({'error': 'Erreur lors de la récupération des transactions.'}), 500
+        logging.error(f"âŒ Erreur dans /transactions : {e}")
+        return jsonify({'error': 'Erreur lors de la rÃ©cupÃ©ration des transactions.'}), 500
 
-# Route pour récupérer les métriques du modèle
+# Route pour rÃ©cupÃ©rer les mÃ©triques du modÃ¨le
 
 @app.route('/metrics', methods=['GET'])
 @require_token
@@ -477,7 +535,7 @@ def get_metrics():
         y = test_data["is_fraud"]
         metrics = {}
 
-        # ✅ Random Forest
+        # âœ… Random Forest
         if rf_model and hasattr(rf_model, 'feature_names_in_'):
             try:
                 X_rf = X[rf_model.feature_names_in_]
@@ -490,9 +548,9 @@ def get_metrics():
                     "f1_score": round(f1_score(y, y_pred_rf), 2),
                 }
             except Exception as e:
-                logging.warning(f"⚠️ Impossible de calculer les métriques pour Random Forest : {e}")
+                logging.warning(f"âš ï¸ Impossible de calculer les mÃ©triques pour Random Forest : {e}")
 
-        # ✅ XGBoost
+        # âœ… XGBoost
         if xgb_model and hasattr(xgb_model, 'feature_names_in_'):
             try:
                 X_xgb = X[xgb_model.feature_names_in_]
@@ -505,9 +563,9 @@ def get_metrics():
                     "f1_score": round(f1_score(y, y_pred_xgb), 2),
                 }
             except Exception as e:
-                logging.warning(f"⚠️ Impossible de calculer les métriques pour XGBoost : {e}")
+                logging.warning(f"âš ï¸ Impossible de calculer les mÃ©triques pour XGBoost : {e}")
 
-        # ✅ LightGBM
+        # âœ… LightGBM
         if lgbm_model and hasattr(lgbm_model, 'feature_name_'):
             try:
                 X_lgbm = X[lgbm_model.feature_name_]
@@ -520,15 +578,15 @@ def get_metrics():
                     "f1_score": round(f1_score(y, y_pred_lgbm), 2),
                 }
             except Exception as e:
-                logging.warning(f"⚠️ Impossible de calculer les métriques pour LightGBM : {e}")
+                logging.warning(f"âš ï¸ Impossible de calculer les mÃ©triques pour LightGBM : {e}")
 
         return jsonify(metrics)
 
     except Exception as e:
-        logging.error(f"❌ Erreur globale dans /metrics : {e}")
+        logging.error(f"âŒ Erreur globale dans /metrics : {e}")
         return jsonify({'error': str(e)}), 500
 
-# Route pour télécharger un rapport CSV des transactions
+# Route pour tÃ©lÃ©charger un rapport CSV des transactions
 @app.route('/download-report', methods=['GET'])
 @require_token
 @require_admin
@@ -550,8 +608,8 @@ def download_report():
 
         return send_file(report_path, as_attachment=True)
     except Exception as e:
-        logging.error(f"❌ Erreur dans /download-report : {e}")
-        return jsonify({'error': 'Erreur lors de la génération du rapport.'}), 500
+        logging.error(f"âŒ Erreur dans /download-report : {e}")
+        return jsonify({'error': 'Erreur lors de la gÃ©nÃ©ration du rapport.'}), 500
 
 # Route pour supprimer le rapport
 @app.route('/delete-transactions', methods=['DELETE'])
@@ -563,9 +621,9 @@ def delete_transactions():
     cursor.execute("DELETE FROM transactions")
     conn.commit()
     conn.close()
-    return jsonify({"message": "Historique supprimé avec succès."}), 200
+    return jsonify({"message": "Historique supprimÃ© avec succÃ¨s."}), 200
 
-# 🔐 Route pour récupérer les utilisateurs (simulés)
+# ðŸ” Route pour rÃ©cupÃ©rer les utilisateurs (simulÃ©s)
 def mask_email(email):
     return email[:3] + "***" + email[email.find("@"):]
 
@@ -586,7 +644,7 @@ def get_users():
         for u in users
     ]), 200
 
-# 📁 Route pour récupérer toutes les transactions (accès admin)
+# ðŸ“ Route pour rÃ©cupÃ©rer toutes les transactions (accÃ¨s admin)
 @app.route('/admin/transactions', methods=['GET'])
 @require_token
 @require_admin
@@ -596,10 +654,10 @@ def admin_transactions():
         results = [t.to_dict() for t in transactions]
         return jsonify(results), 200
     except Exception as e:
-        logging.error(f"❌ Erreur dans /admin/transactions : {e}")
-        return jsonify({'error': 'Erreur lors de la récupération des transactions'}), 500
+        logging.error(f"âŒ Erreur dans /admin/transactions : {e}")
+        return jsonify({'error': 'Erreur lors de la rÃ©cupÃ©ration des transactions'}), 500
 
-# ❌ Route pour supprimer une transaction par ID
+# âŒ Route pour supprimer une transaction par ID
 @app.route('/admin/transactions/<int:transaction_id>', methods=['DELETE'])
 @require_token
 @require_admin
@@ -607,18 +665,18 @@ def delete_transaction(transaction_id):
     try:
         transaction = Transaction.query.get(transaction_id)
         if not transaction:
-            return jsonify({'error': 'Transaction non trouvée'}), 404
+            return jsonify({'error': 'Transaction non trouvÃ©e'}), 404
         logging.info(f"[ADMIN] {request.user.get('email')} deleted transaction {transaction_id}")
 
         db.session.delete(transaction)
         db.session.commit()
-        logging.info(f"✅ Transaction supprimée : ID {transaction_id}")
-        return jsonify({'message': 'Transaction supprimée'}), 200
+        logging.info(f"âœ… Transaction supprimÃ©e : ID {transaction_id}")
+        return jsonify({'message': 'Transaction supprimÃ©e'}), 200
     except Exception as e:
-        logging.error(f"❌ Erreur lors de la suppression : {e}")
+        logging.error(f"âŒ Erreur lors de la suppression : {e}")
         return jsonify({'error': 'Erreur lors de la suppression'}), 500
 
-# 📄 Route pour simuler la lecture des logs système (fichier .log)
+# ðŸ“„ Route pour simuler la lecture des logs systÃ¨me (fichier .log)
 @app.route('/logs', methods=['GET'])
 @require_token
 @require_admin
@@ -628,13 +686,13 @@ def get_logs():
         if not os.path.exists(log_file_path):
             return jsonify({'logs': ["Aucun log disponible."]})
         with open(log_file_path, "r") as f:
-            lines = f.readlines()[-100:]  # dernières 100 lignes
+            lines = f.readlines()[-100:]  # derniÃ¨res 100 lignes
         return jsonify({'logs': lines})
     except Exception as e:
-        logging.error(f"❌ Erreur dans /logs : {e}")
+        logging.error(f"âŒ Erreur dans /logs : {e}")
         return jsonify({'error': 'Erreur lors de la lecture des logs'}), 500
 
-# ⚙️ Route pour configurer les seuils de détection
+# âš™ï¸ Route pour configurer les seuils de dÃ©tection
 @app.route('/config/threshold', methods=['POST'])
 @require_token
 @require_admin
@@ -643,13 +701,13 @@ def update_threshold():
         data = request.json
         new_threshold = float(data.get("threshold", 0.5))
 
-        # Pour l'instant, juste logger. À améliorer avec un fichier config persistant si nécessaire.
+        # Pour l'instant, juste logger. Ã€ amÃ©liorer avec un fichier config persistant si nÃ©cessaire.
 
-        logging.info(f"🔧 Seuil de détection mis à jour : {new_threshold}")
-        return jsonify({"message": "Seuil mis à jour", "threshold": new_threshold}), 200
+        logging.info(f"ðŸ”§ Seuil de dÃ©tection mis Ã  jour : {new_threshold}")
+        return jsonify({"message": "Seuil mis Ã  jour", "threshold": new_threshold}), 200
     except Exception as e:
-        logging.error(f"❌ Erreur dans /config/threshold : {e}")
-        return jsonify({'error': 'Erreur lors de la mise à jour du seuil'}), 500
+        logging.error(f"âŒ Erreur dans /config/threshold : {e}")
+        return jsonify({'error': 'Erreur lors de la mise Ã  jour du seuil'}), 500
     
 @app.route('/admin/set-threshold', methods=['POST'])
 @require_token
@@ -661,12 +719,12 @@ def set_threshold():
         new_threshold = float(data.get("threshold"))
         if 0 <= new_threshold <= 1:
             FRAUD_THRESHOLD = new_threshold
-            logging.info(f"🛠️ Seuil mis à jour : {FRAUD_THRESHOLD}")
-            return jsonify({"message": "Seuil mis à jour", "threshold": FRAUD_THRESHOLD}), 200
+            logging.info(f"ðŸ› ï¸ Seuil mis Ã  jour : {FRAUD_THRESHOLD}")
+            return jsonify({"message": "Seuil mis Ã  jour", "threshold": FRAUD_THRESHOLD}), 200
         else:
-            return jsonify({"error": "Le seuil doit être entre 0 et 1"}), 400
+            return jsonify({"error": "Le seuil doit Ãªtre entre 0 et 1"}), 400
     except Exception as e:
-        logging.error(f"❌ Erreur lors de la mise à jour du seuil : {e}")
+        logging.error(f"âŒ Erreur lors de la mise Ã  jour du seuil : {e}")
         return jsonify({"error": str(e)}), 500
 
 @app.route("/admin/logs", methods=["GET"])
@@ -680,7 +738,7 @@ def download_logs():
         else:
             return jsonify({"error": "Fichier de logs introuvable."}), 404
     except Exception as e:
-        logging.error(f"❌ Erreur lors du téléchargement des logs : {e}")
+        logging.error(f"âŒ Erreur lors du tÃ©lÃ©chargement des logs : {e}")
         return jsonify({"error": str(e)}), 500
 
 @app.route('/admin/logs/view', methods=['GET'])
@@ -690,7 +748,7 @@ def view_logs():
     try:
         logs_path = os.path.join(app.instance_path, 'logs.txt')
         if not os.path.exists(logs_path):
-            return jsonify({'logs': "Fichier de logs non trouvé."}), 404
+            return jsonify({'logs': "Fichier de logs non trouvÃ©."}), 404
 
         with open(logs_path, 'r', encoding='utf-8', errors='ignore') as log_file:
             logs_content = log_file.read()
@@ -700,7 +758,7 @@ def view_logs():
     except Exception as e:
         return jsonify({'logs': f"Erreur lors de la lecture du fichier : {str(e)}"}), 500
     
-# Route de réentraînement
+# Route de rÃ©entraÃ®nement
 @app.route('/retrain', methods=['POST'])
 @require_token
 @require_admin
@@ -708,7 +766,7 @@ def retrain():
     try:
         from scripts.continuous_learning import retrain_model
         retrain_model()
-        return jsonify({"message": "Modèle réentraîné avec succès"}), 200
+        return jsonify({"message": "ModÃ¨le rÃ©entraÃ®nÃ© avec succÃ¨s"}), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -725,109 +783,10 @@ def receive_alert():
         "received_by": request.user.get("email")
     }), 200
 
-# Dans app.py - APRÈS LES AUTRES ROUTES
-@app.route('/v1/simple-check', methods=['POST'])
-@require_api_key
-@require_token
-def simple_fraud_check():
-    """
-    Endpoint simplifié pour les petites fintechs
-    Format: {"amount": 50000, "user_id": "123", "country": "SN"}
-    """
-    try:
-        data = request.json
-        logging.info(f"🔍 Simple check request: {data}")
-        
-        amount = float(data.get('amount', 0))
-        country = data.get('country', 'SN')
-        
-        # Configuration régionale
-        config = get_regional_config(country)
-        
-        # Calcul de risque simplifié
-        risk_score = calculate_simple_risk(amount, config)
-        
-        # Décision basée sur le risque
-        if risk_score == 'high':
-            action = 'block'
-            confidence = 0.9
-        elif risk_score == 'medium':
-            action = 'review' 
-            confidence = 0.7
-        else:
-            action = 'allow'
-            confidence = 0.95
-        
-        response = {
-            'risk_level': risk_score,
-            'action': action,
-            'confidence': confidence,
-            'currency': config['currency'],
-            'thresholds': {
-                'high_risk': config['high_risk_threshold'],
-                'medium_risk': config['medium_risk_threshold']
-            }
-        }
-        
-        logging.info(f"✅ Simple check result: {risk_score} -> {action}")
-        return jsonify(response)
-        
-    except Exception as e:
-        logging.error(f"❌ Erreur simple check: {e}")
-        return jsonify({'error': str(e), 'risk_level': 'unknown'}), 400
-
-def calculate_simple_risk(amount, config):
-    """Calcul de risque simplifié adapté à la région"""
-    if amount > config['high_risk_threshold']:
-        return 'high'
-    elif amount > config['medium_risk_threshold']:
-        return 'medium'
-    return 'low'
-
-@app.route('/pre-crime/risk-profile/<user_id>', methods=['GET'])
-@require_token
-def get_risk_profile(user_id):
-    """Retourne le profil de risque Pre-Crime d'un utilisateur"""
-    try:
-        profile = pre_crime_system.get_user_risk_profile(user_id)
-        return jsonify(profile)
-    except Exception as e:
-        logging.error(f"❌ Erreur profil risque: {e}")
-        return jsonify({'error': str(e)}), 500
-
-@app.route('/pre-crime/failed-login', methods=['POST'])
-@require_token
-def record_failed_login():
-    """Enregistre une tentative de connexion échouée"""
-    try:
-        data = request.json
-        user_id = data.get('user_id')
-        if user_id:
-            pre_crime_system.record_failed_login(user_id)
-            return jsonify({'status': 'recorded'})
-        return jsonify({'error': 'user_id required'}), 400
-    except Exception as e:
-        logging.error(f"❌ Erreur failed login: {e}")
-        return jsonify({'error': str(e)}), 500
-
-@app.route('/pre-crime/password-change', methods=['POST'])
-@require_token
-def record_password_change():
-    """Enregistre un changement de mot de passe"""
-    try:
-        data = request.json
-        user_id = data.get('user_id')
-        if user_id:
-            pre_crime_system.record_password_change(user_id)
-            return jsonify({'status': 'recorded'})
-        return jsonify({'error': 'user_id required'}), 400
-    except Exception as e:
-        logging.error(f"❌ Erreur password change: {e}")
-        return jsonify({'error': str(e)}), 500
     
 @app.route('/system/health', methods=['GET'])
 def system_health():
-    """Santé complète du système"""
+    """SantÃ© complÃ¨te du systÃ¨me"""
     health = {
         'status': 'OPTIMAL' if optimal_data is not None else 'STANDARD',
         'components': {
@@ -880,10 +839,10 @@ def register():
         conn.commit()
         conn.close()
 
-        return jsonify({"message": "Utilisateur créé"}), 201
+        return jsonify({"message": "Utilisateur crÃ©Ã©"}), 201
 
     except sqlite3.IntegrityError:
-        return jsonify({"error": "Email déjà utilisé"}), 400
+        return jsonify({"error": "Email dÃ©jÃ  utilisÃ©"}), 400
     
 
 @app.route('/login', methods=['POST'])
@@ -925,7 +884,7 @@ def login():
             }, JWT_SECRET, algorithm="HS256")
 
             return jsonify({
-                "message": "Login réussi",
+                "message": "Login rÃ©ussi",
                 "access_token": access_token,
                 "refresh_token": refresh_token
             }), 200
@@ -953,7 +912,7 @@ def logout():
     logging.info(f"[LOGOUT] {request.user.get('email')} logged out")
     logging.info("[SECURITY] Token blacklisted")
 
-    return jsonify({"message": "Déconnecté"}), 200
+    return jsonify({"message": "DÃ©connectÃ©"}), 200
 
 @app.route('/refresh', methods=['POST'])
 @limiter.limit("10 per minute")
@@ -965,7 +924,7 @@ def refresh():
         return jsonify({"error": "Refresh token manquant"}), 400
 
     if is_token_blacklisted(token):
-        return jsonify({"error": "Refresh token révoqué"}), 401
+        return jsonify({"error": "Refresh token rÃ©voquÃ©"}), 401
 
     try:
         decoded = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
@@ -983,7 +942,7 @@ def refresh():
         return jsonify({"access_token": new_access}), 200
 
     except jwt.ExpiredSignatureError:
-        return jsonify({"error": "Refresh token expiré"}), 401
+        return jsonify({"error": "Refresh token expirÃ©"}), 401
 
     except jwt.InvalidTokenError:
         return jsonify({"error": "Refresh token invalide"}), 401
@@ -991,7 +950,7 @@ def refresh():
 if __name__ == '__main__':
      init_db()
      with app.app_context():
-        db.create_all()  # ⚠️ Plus de suppression de table, elle est seulement créée si elle n'existe pas.
-        logging.info("✅ Base de données prête (aucune suppression des tables).")
+        db.create_all()  # âš ï¸ Plus de suppression de table, elle est seulement crÃ©Ã©e si elle n'existe pas.
+        logging.info("âœ… Base de donnÃ©es prÃªte (aucune suppression des tables).")
 
      socketio.run(app, debug=False, host='0.0.0.0', port=5000)

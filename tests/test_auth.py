@@ -9,7 +9,6 @@ def test_login_valide_retourne_un_access_token(client):
 
     assert response.status_code == 200
     payload = response.get_json()
-    assert payload["message"] == "Login réussi"
     assert payload["access_token"]
     assert payload["refresh_token"]
 

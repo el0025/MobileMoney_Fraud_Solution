@@ -69,6 +69,97 @@ def test_v2_predict_nominal(backend_app):
     }
 
 
+def test_predict_alias_matches_v2(backend_app):
+    alias_payload = _base_payload()
+    alias_payload["transaction_id"] = "txn-alias"
+    v2_payload = _base_payload()
+    v2_payload["transaction_id"] = "txn-v2-reference"
+
+    alias_response = backend_app.app.test_client().post(
+        "/predict",
+        headers=_api_headers(),
+        json=alias_payload,
+    )
+    v2_response = backend_app.app.test_client().post(
+        "/v2/predict",
+        headers=_api_headers(),
+        json=v2_payload,
+    )
+
+    assert alias_response.status_code == 200
+    assert v2_response.status_code == 200
+    assert alias_response.get_json()["schema_version"] == "2.0"
+    assert v2_response.get_json()["schema_version"] == "2.0"
+    assert (
+        alias_response.get_json()["decision"]
+        == v2_response.get_json()["decision"]
+    )
+
+
+def test_v2_evaluation_persisted_without_duplicate(backend_app):
+    payload = _base_payload()
+    payload["transaction_id"] = "txn-persist"
+
+    first = backend_app.app.test_client().post(
+        "/v2/predict",
+        headers=_api_headers(),
+        json=payload,
+    )
+    assert first.status_code == 200
+
+    with backend_app.app.app_context():
+        first_count = backend_app.FraudEvaluationV2.query.filter_by(
+            transaction_id="txn-persist"
+        ).count()
+    assert first_count == 1
+
+    replay = backend_app.app.test_client().post(
+        "/v2/predict",
+        headers=_api_headers(),
+        json=payload,
+    )
+    assert replay.status_code == 200
+
+    with backend_app.app.app_context():
+        replay_count = backend_app.FraudEvaluationV2.query.filter_by(
+            transaction_id="txn-persist"
+        ).count()
+    assert replay_count == 1
+
+
+def test_v2_analyst_review_patch(backend_app):
+    payload = _base_payload()
+    payload["transaction_id"] = "txn-review"
+    access_token = _make_token("access", role="admin")
+
+    evaluation_response = backend_app.app.test_client().post(
+        "/v2/predict",
+        headers=_api_headers(),
+        json=payload,
+    )
+    assert evaluation_response.status_code == 200
+
+    review_response = backend_app.app.test_client().patch(
+        "/v2/transactions/txn-review/review",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"analyst_verdict": "CONFIRMED_FRAUD"},
+    )
+    assert review_response.status_code == 200
+
+    with backend_app.app.app_context():
+        evaluation = backend_app.FraudEvaluationV2.query.filter_by(
+            transaction_id="txn-review"
+        ).first()
+    assert evaluation.analyst_verdict == "CONFIRMED_FRAUD"
+
+    invalid_review = backend_app.app.test_client().patch(
+        "/v2/transactions/txn-review/review",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"analyst_verdict": "UNKNOWN"},
+    )
+    assert invalid_review.status_code == 400
+
+
 def test_v2_predict_requires_transaction_id(backend_app):
     payload = _base_payload()
     payload.pop("transaction_id")

@@ -10,7 +10,7 @@ def test_predict_retourne_un_score_et_une_decision(client):
     access_token = login_response.get_json()["access_token"]
 
     response = client.post(
-        "/predict",
+        "/v1/predict",
         headers={
             "Authorization": f"Bearer {access_token}",
             "x-api-key": "test-api-key",
