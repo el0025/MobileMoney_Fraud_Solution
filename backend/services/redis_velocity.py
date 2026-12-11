@@ -5,7 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 from datetime import datetime, timezone
+
+
+_CONNECTION_POOLS = {}
+_CONNECTION_POOLS_LOCK = threading.Lock()
 
 
 class IdempotencyConflict(Exception):
@@ -23,7 +28,16 @@ class RedisVelocityService:
         if redis_url:
             import redis
 
-            return redis.Redis.from_url(redis_url, decode_responses=True)
+            with _CONNECTION_POOLS_LOCK:
+                pool = _CONNECTION_POOLS.get(redis_url)
+                if pool is None:
+                    pool = redis.ConnectionPool.from_url(
+                        redis_url,
+                        decode_responses=True,
+                    )
+                    _CONNECTION_POOLS[redis_url] = pool
+
+            return redis.Redis(connection_pool=pool)
 
         try:
             import fakeredis

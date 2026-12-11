@@ -215,10 +215,22 @@ class FraudEvaluationV2(db.Model):
             "transaction_id",
             name="uq_tenant_transaction",
         ),
+        db.Index("ix_fraud_evals_tenant_created", "tenant_id", "created_at"),
+        db.Index(
+            "ix_fraud_evals_review_queue",
+            "tenant_id",
+            "decision",
+            "analyst_verdict",
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    tenant_id = db.Column(db.String(64), nullable=False, default="default")
+    tenant_id = db.Column(
+        db.String(64),
+        nullable=False,
+        default="default",
+        index=True,
+    )
     transaction_id = db.Column(db.String(128), nullable=False)
     operation_type = db.Column(db.String(32), nullable=False)
     sender_id = db.Column(db.String(128), nullable=False)
@@ -241,6 +253,7 @@ class FraudEvaluationV2(db.Model):
         db.DateTime,
         default=db.func.current_timestamp(),
         nullable=False,
+        index=True,
     )
 
 
