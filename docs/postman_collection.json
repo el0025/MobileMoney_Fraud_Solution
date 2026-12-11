@@ -1,0 +1,204 @@
+{
+  "info": {
+    "name": "Fraud Detection B2B Shadow Mode",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost"
+    },
+    {
+      "key": "api_key",
+      "value": "change-me"
+    }
+  ],
+  "item": [
+    {
+      "name": "Healthcheck",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/system/health"
+      }
+    },
+    {
+      "name": "Transaction légitime",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"transaction_id\": \"legit-001\",\n  \"operation_type\": \"P2P\",\n  \"sender_id\": \"sender-001\",\n  \"receiver_id\": \"receiver-001\",\n  \"amount\": 1000,\n  \"balance_before\": 50000,\n  \"sim_age_hours\": 200,\n  \"device_id\": \"device-001\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": false,\n  \"currency\": \"XOF\"\n}"
+        },
+        "url": "{{base_url}}/predict"
+      }
+    },
+    {
+      "name": "Pass-through",
+      "item": [
+        {
+          "name": "PAYIN",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transaction_id\": \"pass-through-001\",\n  \"operation_type\": \"PAYIN\",\n  \"sender_id\": \"sender-002\",\n  \"amount\": 100000,\n  \"balance_before\": 150000,\n  \"sim_age_hours\": 100,\n  \"device_id\": \"device-002\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": false,\n  \"currency\": \"XOF\"\n}"
+            },
+            "url": "{{base_url}}/predict"
+          }
+        },
+        {
+          "name": "CASHOUT vidant le solde",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transaction_id\": \"pass-through-002\",\n  \"operation_type\": \"CASHOUT\",\n  \"sender_id\": \"sender-002\",\n  \"agent_id\": \"agent-001\",\n  \"amount\": 145000,\n  \"balance_before\": 150000,\n  \"sim_age_hours\": 100,\n  \"device_id\": \"device-002\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": false,\n  \"currency\": \"XOF\"\n}"
+            },
+            "url": "{{base_url}}/predict"
+          }
+        }
+      ]
+    },
+    {
+      "name": "SIM Swap",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"transaction_id\": \"sim-swap-001\",\n  \"operation_type\": \"PAYOUT\",\n  \"sender_id\": \"sender-003\",\n  \"receiver_id\": \"receiver-003\",\n  \"agent_id\": \"agent-003\",\n  \"amount\": 50000,\n  \"balance_before\": 100000,\n  \"sim_age_hours\": 6,\n  \"device_id\": \"device-003\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": false,\n  \"currency\": \"XOF\"\n}"
+        },
+        "url": "{{base_url}}/predict"
+      }
+    },
+    {
+      "name": "Ingénierie sociale",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{api_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"transaction_id\": \"social-001\",\n  \"operation_type\": \"P2P\",\n  \"sender_id\": \"sender-004\",\n  \"receiver_id\": \"receiver-004\",\n  \"amount\": 90000,\n  \"balance_before\": 100000,\n  \"sim_age_hours\": 100,\n  \"device_id\": \"device-004\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": true,\n  \"currency\": \"XOF\",\n  \"occurred_at\": \"2026-12-11T02:00:00Z\"\n}"
+        },
+        "url": "{{base_url}}/predict"
+      }
+    },
+    {
+      "name": "Idempotence",
+      "item": [
+        {
+          "name": "Premier appel",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transaction_id\": \"idempotent-001\",\n  \"operation_type\": \"P2P\",\n  \"sender_id\": \"sender-005\",\n  \"receiver_id\": \"receiver-005\",\n  \"amount\": 1000,\n  \"balance_before\": 50000,\n  \"sim_age_hours\": 100,\n  \"device_id\": \"device-005\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": false,\n  \"currency\": \"XOF\"\n}"
+            },
+            "url": "{{base_url}}/predict"
+          }
+        },
+        {
+          "name": "Rejeu identique",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transaction_id\": \"idempotent-001\",\n  \"operation_type\": \"P2P\",\n  \"sender_id\": \"sender-005\",\n  \"receiver_id\": \"receiver-005\",\n  \"amount\": 1000,\n  \"balance_before\": 50000,\n  \"sim_age_hours\": 100,\n  \"device_id\": \"device-005\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": false,\n  \"currency\": \"XOF\"\n}"
+            },
+            "url": "{{base_url}}/predict"
+          }
+        },
+        {
+          "name": "Conflit montant modifié",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{api_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transaction_id\": \"idempotent-001\",\n  \"operation_type\": \"P2P\",\n  \"sender_id\": \"sender-005\",\n  \"receiver_id\": \"receiver-005\",\n  \"amount\": 2000,\n  \"balance_before\": 50000,\n  \"sim_age_hours\": 100,\n  \"device_id\": \"device-005\",\n  \"account_profile\": \"PARTICULIER\",\n  \"is_new_beneficiary\": false,\n  \"currency\": \"XOF\"\n}"
+            },
+            "url": "{{base_url}}/predict"
+          }
+        }
+      ]
+    }
+  ]
+}

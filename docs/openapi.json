@@ -1,0 +1,243 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Fraud Detection B2B API",
+    "version": "2.0.0",
+    "description": "API de détection de fraude Mobile Money en Shadow Mode."
+  },
+  "servers": [
+    {
+      "url": "http://localhost"
+    }
+  ],
+  "security": [
+    {
+      "ApiKeyAuth": []
+    }
+  ],
+  "paths": {
+    "/predict": {
+      "post": {
+        "summary": "Évaluer une transaction Mobile Money",
+        "operationId": "predict",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Décision de risque",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé API manquante ou invalide"
+          },
+          "409": {
+            "description": "Conflit d'idempotence"
+          },
+          "422": {
+            "description": "Erreur de validation"
+          },
+          "429": {
+            "description": "Trop de requêtes"
+          }
+        }
+      }
+    },
+    "/v2/predict": {
+      "post": {
+        "summary": "Évaluer une transaction Mobile Money v2",
+        "operationId": "predictV2",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Décision de risque",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé API manquante ou invalide"
+          },
+          "409": {
+            "description": "Conflit d'idempotence"
+          },
+          "422": {
+            "description": "Erreur de validation"
+          },
+          "429": {
+            "description": "Trop de requêtes"
+          }
+        }
+      }
+    },
+    "/system/health": {
+      "get": {
+        "summary": "État de santé du service",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Service disponible"
+          },
+          "503": {
+            "description": "Service dégradé"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "PredictRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "transaction_id",
+          "operation_type",
+          "sender_id",
+          "amount",
+          "balance_before",
+          "sim_age_hours",
+          "device_id",
+          "account_profile",
+          "is_new_beneficiary",
+          "currency"
+        ],
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "operation_type": {
+            "type": "string",
+            "enum": ["PAYIN", "P2P", "PAYOUT", "CASHOUT"]
+          },
+          "sender_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "receiver_id": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "balance_before": {
+            "type": "number",
+            "minimum": 0
+          },
+          "sim_age_hours": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "device_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "account_profile": {
+            "type": "string",
+            "enum": ["PARTICULIER", "COMMERCANT", "AGENT"]
+          },
+          "is_new_beneficiary": {
+            "type": "boolean"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "country": {
+            "type": "string"
+          }
+        }
+      },
+      "PredictResponse": {
+        "type": "object",
+        "properties": {
+          "transaction_id": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "risk_level": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "enum": ["APPROVE", "REVIEW", "DECLINE"]
+          },
+          "recommended_action": {
+            "type": "string",
+            "enum": ["ALLOW", "STEP_UP", "BLOCK"]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "detectors": {
+            "type": "object"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
