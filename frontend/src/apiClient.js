@@ -6,6 +6,7 @@ import {
 } from "./authService";
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:5000";
+const API_KEY = process.env.REACT_APP_API_KEY || "";
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -43,6 +44,7 @@ apiClient.interceptors.request.use((config) => {
   const accessToken = getAccessToken();
 
   setHeader(config.headers, "Authorization", accessToken ? `Bearer ${accessToken}` : null);
+  setHeader(config.headers, "x-api-key", API_KEY || null);
 
   return config;
 });
