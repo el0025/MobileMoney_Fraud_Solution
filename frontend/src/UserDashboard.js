@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   Alert,
+  AppBar,
   Box,
   Button,
   Card,
   CardContent,
   Chip,
+  CircularProgress,
   FormControl,
   FormControlLabel,
+  Grid,
   InputLabel,
   LinearProgress,
   MenuItem,
@@ -17,6 +20,7 @@ import {
   Stack,
   Switch,
   TextField,
+  Toolbar,
   Typography,
 } from "@mui/material";
 import apiClient from "./apiClient";
@@ -33,6 +37,24 @@ const DETECTOR_LABELS = {
   agent_collusion: "Collusion agent",
 };
 
+const DECISION_STYLES = {
+  APPROVE: "#16A34A",
+  REVIEW: "#D97706",
+  DECLINE: "#DC2626",
+};
+
+const ACTION_STYLES = {
+  ALLOW: "#16A34A",
+  STEP_UP: "#D97706",
+  BLOCK: "#DC2626",
+};
+
+const SEVERITY_STYLES = {
+  LOW: "#16A34A",
+  MEDIUM: "#D97706",
+  HIGH: "#DC2626",
+};
+
 const FIELD_SX = {
   "& .MuiInputBase-input": { color: "#0F172A" },
   "& .MuiInputLabel-root": { color: "#334155" },
@@ -44,12 +66,6 @@ const FIELD_SX = {
   },
 };
 
-const DECISION_STYLES = {
-  APPROVE: "#16A34A",
-  REVIEW: "#D97706",
-  DECLINE: "#DC2626",
-};
-
 const SCENARIOS = [
   {
     key: "legitimate",
@@ -57,13 +73,14 @@ const SCENARIOS = [
     data: {
       operation_type: "P2P",
       account_profile: "PARTICULIER",
-      sender_id: "SND_001",
-      receiver_id: "22501001234",
+      sender_id: "22501020304",
+      receiver_id: "22505001111",
+      agent_id: "",
       amount: "15000",
       currency: "XOF",
       balance_before: "120000",
       sim_age_hours: "2400",
-      device_id: "DEV_001",
+      device_id: "DEV_ABC123",
       is_new_beneficiary: false,
     },
   },
@@ -73,13 +90,14 @@ const SCENARIOS = [
     data: {
       operation_type: "CASHOUT",
       account_profile: "PARTICULIER",
-      sender_id: "SND_002",
+      sender_id: "22501020304",
+      receiver_id: "",
       agent_id: "AGT_09",
       amount: "195000",
       currency: "XOF",
       balance_before: "200000",
       sim_age_hours: "24",
-      device_id: "DEV_002",
+      device_id: "DEV_ABC123",
       is_new_beneficiary: true,
     },
   },
@@ -89,14 +107,14 @@ const SCENARIOS = [
     data: {
       operation_type: "PAYOUT",
       account_profile: "PARTICULIER",
-      sender_id: "SND_003",
+      sender_id: "22501020304",
       receiver_id: "22507009988",
       agent_id: "AGT_14",
       amount: "350000",
       currency: "XOF",
       balance_before: "400000",
       sim_age_hours: "6",
-      device_id: "DEV_003",
+      device_id: "DEV_ABC123",
       is_new_beneficiary: true,
     },
   },
@@ -106,13 +124,14 @@ const SCENARIOS = [
     data: {
       operation_type: "P2P",
       account_profile: "PARTICULIER",
-      sender_id: "SND_004",
+      sender_id: "22501020304",
       receiver_id: "22505001122",
+      agent_id: "",
       amount: "92000",
       currency: "XOF",
       balance_before: "100000",
       sim_age_hours: "1800",
-      device_id: "DEV_004",
+      device_id: "DEV_ABC123",
       is_new_beneficiary: true,
     },
   },
@@ -138,18 +157,8 @@ function SectionCard({ title, children }) {
   );
 }
 
-function FieldLabel({ text }) {
-  return (
-    <Typography
-      variant="body2"
-      sx={{ color: "#334155", fontWeight: 600, mb: 0.5 }}
-    >
-      {text}
-    </Typography>
-  );
-}
-
 function UserDashboard({ handleLogout }) {
+  const navigate = useNavigate();
   const [transactionId, setTransactionId] = useState(makeTransactionId);
   const [form, setForm] = useState({
     operation_type: "P2P",
@@ -176,10 +185,7 @@ function UserDashboard({ handleLogout }) {
 
   const applyScenario = (scenario) => {
     setTransactionId(makeTransactionId());
-    setForm((current) => ({
-      ...current,
-      ...scenario.data,
-    }));
+    setForm({ ...scenario.data });
     setResult(null);
     setError(null);
   };
@@ -188,6 +194,12 @@ function UserDashboard({ handleLogout }) {
   const balance = Number(form.balance_before);
   const usagePercent =
     balance > 0 ? Math.min(100, Math.round((amount / balance) * 100)) : 0;
+  const usageColor =
+    usagePercent > 80
+      ? "#DC2626"
+      : usagePercent >= 50
+      ? "#D97706"
+      : "#2563EB";
 
   const requiresReceiver = ["P2P", "PAYOUT"].includes(form.operation_type);
   const requiresAgent = ["PAYOUT", "CASHOUT"].includes(form.operation_type);
@@ -223,13 +235,13 @@ function UserDashboard({ handleLogout }) {
 
     try {
       const response = await apiClient.post("/predict", payload);
-      const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+      const latencyMs = Math.round(performance.now() - startedAt);
       setResult({ ...response.data, latencyMs });
     } catch (submitError) {
       setError(
-        submitError.response?.data?.message ||
-          submitError.response?.data?.error ||
-          "Erreur de soumission"
+        submitError.response?.data?.error ||
+          submitError.response?.data?.message ||
+          "Erreur de connexion au serveur"
       );
     } finally {
       setLoading(false);
@@ -240,25 +252,28 @@ function UserDashboard({ handleLogout }) {
     ? DECISION_STYLES[result.decision] || "#334155"
     : "#2563EB";
 
+  const actionColor = result
+    ? ACTION_STYLES[result.recommended_action] || "#334155"
+    : "#2563EB";
+
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "#F8FAFC", pb: 6 }}>
-      <Paper
+      <AppBar
+        position="sticky"
+        color="transparent"
         elevation={0}
         sx={{
           borderBottom: "1px solid #E2E8F0",
           bgcolor: "#FFFFFF",
-          borderRadius: 0,
-          px: { xs: 2, md: 4 },
-          py: 1.5,
         }}
       >
-        <Box
+        <Toolbar
           sx={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
+            minHeight: { xs: 64, md: 72 },
+            px: { xs: 2, md: 4 },
             gap: 2,
             flexWrap: "wrap",
+            justifyContent: "space-between",
           }}
         >
           <Stack direction="row" alignItems="center" spacing={1.5}>
@@ -282,8 +297,7 @@ function UserDashboard({ handleLogout }) {
           <Stack direction="row" alignItems="center" spacing={1}>
             {isAdmin && (
               <Button
-                component={Link}
-                to="/admin"
+                onClick={() => navigate("/admin")}
                 variant="text"
                 sx={{ color: "#2563EB", fontWeight: 700 }}
               >
@@ -302,303 +316,319 @@ function UserDashboard({ handleLogout }) {
               Déconnexion
             </Button>
           </Stack>
-        </Box>
-      </Paper>
+        </Toolbar>
+      </AppBar>
 
       <Box sx={{ px: { xs: 2, md: 4 }, py: 3 }}>
-        <Box
-          component="form"
-          onSubmit={handleSubmit}
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "3fr 2fr" },
-            gap: 3,
-            alignItems: "start",
-          }}
-        >
-          <Stack spacing={2}>
-            <Card>
-              <CardContent>
-                <Typography
-                  variant="subtitle1"
-                  sx={{ color: "#0F172A", fontWeight: 700, mb: 1.5 }}
-                >
-                  Scénarios de test rapides
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  {SCENARIOS.map((scenario) => (
-                    <Button
-                      key={scenario.key}
-                      onClick={() => applyScenario(scenario)}
-                      variant="outlined"
-                      size="small"
-                      sx={{
-                        borderRadius: "999px",
-                        borderColor: "#CBD5E1",
-                        color: "#334155",
-                        textTransform: "none",
-                        bgcolor: "#F8FAFC",
-                        "&:hover": {
-                          borderColor: "#2563EB",
-                          color: "#2563EB",
-                          bgcolor: "#EFF6FF",
-                        },
-                      }}
-                    >
-                      {scenario.label}
-                    </Button>
-                  ))}
-                </Stack>
-              </CardContent>
-            </Card>
-
-            <SectionCard title="1. Opération & Montant">
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-                  gap: 2,
-                }}
-              >
-                <FormControl fullWidth>
-                  <InputLabel sx={{ color: "#334155" }}>
-                    Type d'opération
-                  </InputLabel>
-                  <Select
-                    value={form.operation_type}
-                    onChange={(event) =>
-                      updateField("operation_type", event.target.value)
-                    }
-                    sx={FIELD_SX}
+        <Grid container spacing={3} alignItems="stretch">
+          <Grid item xs={12} md={7}>
+            <Stack spacing={2} component="form" onSubmit={handleSubmit}>
+              <Card>
+                <CardContent>
+                  <Typography
+                    variant="subtitle1"
+                    sx={{ color: "#0F172A", fontWeight: 700, mb: 1.5 }}
                   >
-                    {OPERATION_TYPES.map((type) => (
-                      <MenuItem key={type} value={type}>
-                        {type}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <FormControl fullWidth>
-                  <InputLabel sx={{ color: "#334155" }}>Devise</InputLabel>
-                  <Select
-                    value={form.currency}
-                    onChange={(event) =>
-                      updateField("currency", event.target.value)
-                    }
-                    sx={FIELD_SX}
-                  >
-                    {CURRENCIES.map((currency) => (
-                      <MenuItem key={currency} value={currency}>
-                        {currency}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <TextField
-                  label="Montant"
-                  type="number"
-                  value={form.amount}
-                  onChange={(event) =>
-                    updateField("amount", event.target.value)
-                  }
-                  fullWidth
-                  required
-                  inputProps={{ min: 0, step: "any" }}
-                  sx={FIELD_SX}
-                />
-
-                <TextField
-                  label="Solde avant opération"
-                  type="number"
-                  value={form.balance_before}
-                  onChange={(event) =>
-                    updateField("balance_before", event.target.value)
-                  }
-                  fullWidth
-                  required
-                  inputProps={{ min: 0, step: "any" }}
-                  sx={FIELD_SX}
-                />
-              </Box>
-
-              <Box
-                sx={{
-                  mt: 2,
-                  px: 2,
-                  py: 1.5,
-                  borderRadius: 2,
-                  bgcolor: "#EFF6FF",
-                  color: "#1D4ED8",
-                  fontWeight: 700,
-                }}
-              >
-                {Number.isFinite(amount) && balance > 0
-                  ? `${usagePercent}% du solde`
-                  : "Indicateur d'utilisation du solde"}
-              </Box>
-            </SectionCard>
-
-            <SectionCard title="2. Acteurs & Canal">
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-                  gap: 2,
-                }}
-              >
-                <FormControl fullWidth>
-                  <InputLabel sx={{ color: "#334155" }}>
-                    Profil de compte
-                  </InputLabel>
-                  <Select
-                    value={form.account_profile}
-                    onChange={(event) =>
-                      updateField("account_profile", event.target.value)
-                    }
-                    sx={FIELD_SX}
-                  >
-                    {ACCOUNT_PROFILES.map((profile) => (
-                      <MenuItem key={profile} value={profile}>
-                        {profile}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <TextField
-                  label="Émetteur (sender_id)"
-                  value={form.sender_id}
-                  onChange={(event) =>
-                    updateField("sender_id", event.target.value)
-                  }
-                  fullWidth
-                  required
-                  sx={FIELD_SX}
-                />
-
-                <TextField
-                  label={
-                    requiresReceiver
-                      ? "Bénéficiaire (receiver_id) *"
-                      : "Bénéficiaire (receiver_id)"
-                  }
-                  value={form.receiver_id}
-                  onChange={(event) =>
-                    updateField("receiver_id", event.target.value)
-                  }
-                  fullWidth
-                  required={requiresReceiver}
-                  sx={FIELD_SX}
-                />
-
-                <TextField
-                  label={
-                    requiresAgent ? "Agent (agent_id) *" : "Agent (agent_id)"
-                  }
-                  value={form.agent_id}
-                  onChange={(event) =>
-                    updateField("agent_id", event.target.value)
-                  }
-                  fullWidth
-                  required={requiresAgent}
-                  sx={FIELD_SX}
-                />
-              </Box>
-            </SectionCard>
-
-            <SectionCard title="3. Signaux Télécom & Comportement">
-              <Stack spacing={2}>
-                <Box>
-                  <FieldLabel text="Âge de la SIM en heures" />
-                  <Stack direction="row" alignItems="center" spacing={2}>
-                    <TextField
-                      type="number"
-                      value={form.sim_age_hours}
-                      onChange={(event) =>
-                        updateField("sim_age_hours", event.target.value)
-                      }
-                      required
-                      inputProps={{ min: 0, step: "1" }}
-                      sx={{ flex: 1, ...FIELD_SX }}
-                    />
-                    {["6h", "48h", "720h"].map((shortcut) => (
-                      <Button
-                        key={shortcut}
-                        size="small"
-                        variant="outlined"
-                        onClick={() =>
-                          updateField(
-                            "sim_age_hours",
-                            shortcut.replace("h", "")
-                          )
-                        }
+                    Scénarios de test rapides
+                  </Typography>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {SCENARIOS.map((scenario) => (
+                      <Chip
+                        key={scenario.key}
+                        label={scenario.label}
+                        onClick={() => applyScenario(scenario)}
                         sx={{
-                          borderColor: "#CBD5E1",
-                          color: "#334155",
-                          minWidth: 56,
+                          bgcolor: "#EFF6FF",
+                          color: "#2563EB",
+                          border: "1px solid #DBEAFE",
+                          fontWeight: 700,
+                          "&:hover": { bgcolor: "#DBEAFE" },
                         }}
-                      >
-                        {shortcut}
-                      </Button>
+                      />
                     ))}
                   </Stack>
+                </CardContent>
+              </Card>
+
+              <SectionCard title="1. Opération & Montant">
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                    gap: 2,
+                  }}
+                >
+                  <FormControl fullWidth size="small">
+                    <InputLabel sx={{ color: "#334155" }}>
+                      Type d'opération
+                    </InputLabel>
+                    <Select
+                      value={form.operation_type}
+                      onChange={(event) =>
+                        updateField("operation_type", event.target.value)
+                      }
+                      sx={FIELD_SX}
+                    >
+                      {OPERATION_TYPES.map((type) => (
+                        <MenuItem key={type} value={type}>
+                          {type}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+
+                  <FormControl fullWidth size="small">
+                    <InputLabel sx={{ color: "#334155" }}>Devise</InputLabel>
+                    <Select
+                      value={form.currency}
+                      onChange={(event) =>
+                        updateField("currency", event.target.value)
+                      }
+                      sx={FIELD_SX}
+                    >
+                      {CURRENCIES.map((currency) => (
+                        <MenuItem key={currency} value={currency}>
+                          {currency}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+
+                  <TextField
+                    label="Montant"
+                    type="number"
+                    size="small"
+                    value={form.amount}
+                    onChange={(event) =>
+                      updateField("amount", event.target.value)
+                    }
+                    fullWidth
+                    required
+                    inputProps={{ min: 0, step: "any" }}
+                    sx={FIELD_SX}
+                  />
+
+                  <TextField
+                    label="Solde avant opération"
+                    type="number"
+                    size="small"
+                    value={form.balance_before}
+                    onChange={(event) =>
+                      updateField("balance_before", event.target.value)
+                    }
+                    fullWidth
+                    required
+                    inputProps={{ min: 0, step: "any" }}
+                    sx={FIELD_SX}
+                  />
                 </Box>
 
-                <TextField
-                  label="Identifiant appareil (device_id)"
-                  value={form.device_id}
-                  onChange={(event) =>
-                    updateField("device_id", event.target.value)
-                  }
-                  fullWidth
-                  required
-                  sx={FIELD_SX}
-                />
+                <Box sx={{ mt: 2 }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      mb: 1,
+                    }}
+                  >
+                    <Typography sx={{ color: "#334155", fontWeight: 700 }}>
+                      Utilisation du solde
+                    </Typography>
+                    <Typography
+                      sx={{ color: usageColor, fontWeight: 800 }}
+                    >
+                      {Number.isFinite(amount) && balance > 0
+                        ? `${usagePercent}% du solde`
+                        : "—"}
+                    </Typography>
+                  </Box>
+                  <LinearProgress
+                    variant="determinate"
+                    value={usagePercent}
+                    sx={{
+                      height: 8,
+                      borderRadius: 4,
+                      bgcolor: "#E2E8F0",
+                      "& .MuiLinearProgress-bar": { bgcolor: usageColor },
+                    }}
+                  />
+                </Box>
+              </SectionCard>
 
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={form.is_new_beneficiary}
+              <SectionCard title="2. Acteurs & Canal">
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                    gap: 2,
+                  }}
+                >
+                  <FormControl fullWidth size="small">
+                    <InputLabel sx={{ color: "#334155" }}>
+                      Profil de compte
+                    </InputLabel>
+                    <Select
+                      value={form.account_profile}
                       onChange={(event) =>
-                        updateField(
-                          "is_new_beneficiary",
-                          event.target.checked
-                        )
+                        updateField("account_profile", event.target.value)
                       }
-                      color="primary"
-                    />
-                  }
-                  label="Nouveau bénéficiaire (jamais contacté)"
-                  sx={{ color: "#334155", fontWeight: 600 }}
-                />
-              </Stack>
-            </SectionCard>
+                      sx={FIELD_SX}
+                    >
+                      {ACCOUNT_PROFILES.map((profile) => (
+                        <MenuItem key={profile} value={profile}>
+                          {profile}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
 
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={loading}
-              sx={{
-                py: 1.5,
-                bgcolor: "#2563EB",
-                fontWeight: 800,
-                "&:hover": { bgcolor: "#1D4ED8" },
-              }}
-            >
-              {loading ? "Analyse en cours..." : "Analyser la transaction"}
-            </Button>
+                  <TextField
+                    label="Émetteur (sender_id)"
+                    size="small"
+                    value={form.sender_id}
+                    onChange={(event) =>
+                      updateField("sender_id", event.target.value)
+                    }
+                    fullWidth
+                    required
+                    sx={FIELD_SX}
+                  />
 
-            {error && (
-              <Alert severity="error" sx={{ border: "1px solid #FECACA" }}>
-                {error}
-              </Alert>
-            )}
-          </Stack>
+                  <TextField
+                    label={
+                      requiresReceiver
+                        ? "Bénéficiaire (receiver_id) *"
+                        : "Bénéficiaire (receiver_id)"
+                    }
+                    size="small"
+                    value={form.receiver_id}
+                    onChange={(event) =>
+                      updateField("receiver_id", event.target.value)
+                    }
+                    fullWidth
+                    required={requiresReceiver}
+                    sx={FIELD_SX}
+                  />
 
-          <Box sx={{ position: { md: "sticky" }, top: 16 }}>
-            {!result ? (
+                  <TextField
+                    label={
+                      requiresAgent
+                        ? "Agent (agent_id) *"
+                        : "Agent (agent_id)"
+                    }
+                    size="small"
+                    value={form.agent_id}
+                    onChange={(event) =>
+                      updateField("agent_id", event.target.value)
+                    }
+                    fullWidth
+                    required={requiresAgent}
+                    sx={FIELD_SX}
+                  />
+                </Box>
+              </SectionCard>
+
+              <SectionCard title="3. Signaux Télécom & Comportement">
+                <Stack spacing={2}>
+                  <Box>
+                    <Typography
+                      variant="body2"
+                      sx={{ color: "#334155", fontWeight: 700, mb: 0.5 }}
+                    >
+                      Âge de la SIM en heures
+                    </Typography>
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <TextField
+                        type="number"
+                        size="small"
+                        value={form.sim_age_hours}
+                        onChange={(event) =>
+                          updateField("sim_age_hours", event.target.value)
+                        }
+                        required
+                        inputProps={{ min: 0, step: "1" }}
+                        sx={{ flex: 1, ...FIELD_SX }}
+                      />
+                      {["6h", "48h", "720h"].map((shortcut) => (
+                        <Button
+                          key={shortcut}
+                          size="small"
+                          variant="outlined"
+                          onClick={() =>
+                            updateField(
+                              "sim_age_hours",
+                              shortcut.replace("h", "")
+                            )
+                          }
+                          sx={{
+                            borderColor: "#CBD5E1",
+                            color: "#334155",
+                            minWidth: 52,
+                          }}
+                        >
+                          {shortcut}
+                        </Button>
+                      ))}
+                    </Stack>
+                  </Box>
+
+                  <TextField
+                    label="Identifiant appareil (device_id)"
+                    size="small"
+                    value={form.device_id}
+                    onChange={(event) =>
+                      updateField("device_id", event.target.value)
+                    }
+                    fullWidth
+                    required
+                    sx={FIELD_SX}
+                  />
+
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={form.is_new_beneficiary}
+                        onChange={(event) =>
+                          updateField(
+                            "is_new_beneficiary",
+                            event.target.checked
+                          )
+                        }
+                        color="primary"
+                      />
+                    }
+                    label="Nouveau bénéficiaire (jamais contacté)"
+                    sx={{ color: "#334155", fontWeight: 600 }}
+                  />
+                </Stack>
+              </SectionCard>
+
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={loading}
+                fullWidth
+                sx={{
+                  py: 1.5,
+                  bgcolor: "#2563EB",
+                  fontWeight: 800,
+                  "&:hover": { bgcolor: "#1D4ED8" },
+                }}
+              >
+                {loading ? "ANALYSE EN COURS..." : "ANALYSER LA TRANSACTION"}
+              </Button>
+
+              {error && (
+                <Alert severity="error" sx={{ border: "1px solid #FECACA" }}>
+                  {error}
+                </Alert>
+              )}
+            </Stack>
+          </Grid>
+
+          <Grid item xs={12} md={5}>
+            <Stack spacing={2} sx={{ height: "100%" }}>
               <Card>
                 <CardContent>
                   <Typography
@@ -617,205 +647,276 @@ function UserDashboard({ handleLogout }) {
                       whiteSpace: "pre-wrap",
                       wordBreak: "break-word",
                       borderRadius: 2,
+                      maxHeight: 200,
+                      overflow: "auto",
                     }}
                   >
                     {JSON.stringify(payload, null, 2)}
                   </Paper>
                 </CardContent>
               </Card>
-            ) : (
-              <Card sx={{ borderLeft: `6px solid ${decisionColor}` }}>
-                <CardContent>
-                  <Stack spacing={2.5}>
-                    <Box>
-                      <Typography
-                        variant="overline"
-                        sx={{ color: "#64748B", fontWeight: 700 }}
-                      >
-                        Verdict temps réel
-                      </Typography>
-                      <Typography
-                        variant="h5"
-                        sx={{ color: "#0F172A", fontWeight: 800, mt: 0.5 }}
-                      >
-                        Score : {result.score}/100
-                      </Typography>
-                    </Box>
 
-                    <LinearProgress
-                      variant="determinate"
-                      value={Math.max(0, Math.min(100, result.score))}
-                      sx={{
-                        height: 10,
-                        borderRadius: 5,
-                        bgcolor: "#E2E8F0",
-                        "& .MuiLinearProgress-bar": {
-                          bgcolor: decisionColor,
-                        },
-                      }}
-                    />
-
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      <Chip
-                        label={result.decision}
-                        sx={{
-                          bgcolor: decisionColor,
-                          color: "#FFFFFF",
-                          fontWeight: 800,
-                        }}
-                      />
-                      <Chip
-                        label={result.recommended_action}
-                        variant="outlined"
-                        sx={{ color: "#0F172A", fontWeight: 700 }}
-                      />
-                      <Chip
-                        label={`${result.latencyMs} ms`}
-                        variant="outlined"
-                        sx={{ color: "#334155" }}
-                      />
-                    </Stack>
-
-                    <Box>
-                      <Typography
-                        variant="subtitle1"
-                        sx={{ color: "#0F172A", fontWeight: 700, mb: 1 }}
-                      >
-                        Raisons explicables
-                      </Typography>
-                      {!result.reasons || result.reasons.length === 0 ? (
-                        <Typography sx={{ color: "#334155" }}>
-                          Aucun signal de fraude détecté
+              {loading ? (
+                <Card
+                  sx={{
+                    minHeight: 220,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Stack direction="row" alignItems="center" spacing={1.5}>
+                    <CircularProgress size={28} />
+                    <Typography sx={{ color: "#334155" }}>
+                      Analyse en cours...
+                    </Typography>
+                  </Stack>
+                </Card>
+              ) : !result ? (
+                <Card
+                  sx={{
+                    minHeight: 220,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center",
+                    p: 3,
+                    border: "1px dashed #CBD5E1",
+                    boxShadow: "none",
+                    bgcolor: "#FFFFFF",
+                  }}
+                >
+                  <Typography sx={{ color: "#64748B" }}>
+                    Soumettez une transaction pour obtenir un verdict en
+                    temps réel.
+                  </Typography>
+                </Card>
+              ) : (
+                <Card sx={{ borderLeft: `6px solid ${decisionColor}` }}>
+                  <CardContent>
+                    <Stack spacing={2.5}>
+                      <Box>
+                        <Typography
+                          variant="overline"
+                          sx={{ color: "#64748B", fontWeight: 700 }}
+                        >
+                          Verdict temps réel
                         </Typography>
-                      ) : (
-                        <Stack spacing={1}>
-                          {result.reasons.map((reason) => (
-                            <Paper
-                              key={`${reason.code}-${reason.severity}`}
-                              sx={{
-                                p: 1.5,
-                                border: "1px solid #E2E8F0",
-                                boxShadow: "none",
-                              }}
-                            >
-                              <Stack
-                                direction="row"
-                                justifyContent="space-between"
-                                spacing={1}
-                              >
-                                <Typography
-                                  variant="body2"
-                                  sx={{ color: "#0F172A", fontWeight: 800 }}
-                                >
-                                  {reason.code}
-                                </Typography>
-                                <Chip
-                                  label={reason.severity}
-                                  size="small"
-                                  sx={{
-                                    color: "#FFFFFF",
-                                    bgcolor:
-                                      reason.severity === "HIGH"
-                                        ? "#DC2626"
-                                        : reason.severity === "MEDIUM"
-                                        ? "#D97706"
-                                        : "#16A34A",
-                                    fontWeight: 700,
-                                  }}
-                                />
-                              </Stack>
-                              <Typography
-                                variant="body2"
-                                sx={{ color: "#334155", mt: 0.5 }}
-                              >
-                                {reason.message}
-                              </Typography>
-                            </Paper>
-                          ))}
-                        </Stack>
-                      )}
-                    </Box>
+                        <Typography
+                          variant="h5"
+                          sx={{ color: "#0F172A", fontWeight: 800, mt: 0.5 }}
+                        >
+                          Score : {result.score}/100
+                        </Typography>
+                      </Box>
 
-                    <Box>
-                      <Typography
-                        variant="subtitle1"
-                        sx={{ color: "#0F172A", fontWeight: 700, mb: 1 }}
-                      >
-                        Détecteurs
-                      </Typography>
-                      <Box
+                      <LinearProgress
+                        variant="determinate"
+                        value={Math.max(0, Math.min(100, result.score))}
                         sx={{
-                          display: "grid",
-                          gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-                          gap: 1.5,
+                          height: 10,
+                          borderRadius: 5,
+                          bgcolor: "#E2E8F0",
+                          "& .MuiLinearProgress-bar": {
+                            bgcolor: decisionColor,
+                          },
                         }}
+                      />
+
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        flexWrap="wrap"
+                        useFlexGap
                       >
-                        {Object.entries(result.detectors || {}).map(
-                          ([name, detector]) => (
-                            <Paper
-                              key={name}
-                              sx={{
-                                p: 1.5,
-                                border: "1px solid #E2E8F0",
-                                boxShadow: "none",
-                              }}
-                            >
-                              <Stack spacing={0.5}>
-                                <Stack
-                                  direction="row"
-                                  justifyContent="space-between"
+                        <Chip
+                          label={result.decision}
+                          sx={{
+                            bgcolor: decisionColor,
+                            color: "#FFFFFF",
+                            fontWeight: 800,
+                          }}
+                        />
+                        <Chip
+                          label={result.recommended_action}
+                          sx={{
+                            bgcolor: actionColor,
+                            color: "#FFFFFF",
+                            fontWeight: 800,
+                          }}
+                        />
+                        <Chip
+                          label={`${result.latencyMs} ms`}
+                          variant="outlined"
+                          sx={{ color: "#334155" }}
+                        />
+                      </Stack>
+
+                      <Box>
+                        <Typography
+                          variant="subtitle1"
+                          sx={{ color: "#0F172A", fontWeight: 700, mb: 1 }}
+                        >
+                          Raisons explicables
+                        </Typography>
+                        {!result.reasons || result.reasons.length === 0 ? (
+                          <Typography sx={{ color: "#334155" }}>
+                            Aucun signal de fraude détecté
+                          </Typography>
+                        ) : (
+                          <Stack spacing={1}>
+                            {result.reasons.map((reason) => {
+                              const severityColor =
+                                SEVERITY_STYLES[reason.severity] || "#334155";
+                              return (
+                                <Paper
+                                  key={`${reason.code}-${reason.severity}`}
+                                  sx={{
+                                    p: 1.5,
+                                    border: "1px solid #E2E8F0",
+                                    borderLeft: `4px solid ${severityColor}`,
+                                    boxShadow: "none",
+                                  }}
                                 >
+                                  <Stack
+                                    direction="row"
+                                    justifyContent="space-between"
+                                    spacing={1}
+                                  >
+                                    <Typography
+                                      variant="body2"
+                                      sx={{ color: "#0F172A", fontWeight: 800 }}
+                                    >
+                                      {reason.code}
+                                    </Typography>
+                                    <Chip
+                                      label={reason.severity}
+                                      size="small"
+                                      sx={{
+                                        color: "#FFFFFF",
+                                        bgcolor: severityColor,
+                                        fontWeight: 700,
+                                      }}
+                                    />
+                                  </Stack>
                                   <Typography
                                     variant="body2"
-                                    sx={{
-                                      color: "#0F172A",
-                                      fontWeight: 800,
-                                    }}
+                                    sx={{ color: "#334155", mt: 0.5 }}
                                   >
-                                    {DETECTOR_LABELS[name] || name}
+                                    {reason.message}
                                   </Typography>
-                                  <Chip
-                                    label={
-                                      detector.triggered ? "Actif" : "Inactif"
-                                    }
-                                    size="small"
-                                    sx={{
-                                      bgcolor: detector.triggered
-                                        ? "#FEE2E2"
-                                        : "#DCFCE7",
-                                      color: detector.triggered
-                                        ? "#B91C1C"
-                                        : "#15803D",
-                                      fontWeight: 700,
-                                    }}
-                                  />
-                                </Stack>
-                                <Typography
-                                  variant="caption"
-                                  sx={{ color: "#334155" }}
-                                >
-                                  Score : {detector.score}
-                                </Typography>
-                                <Typography
-                                  variant="caption"
-                                  sx={{ color: "#64748B" }}
-                                >
-                                  {detector.signals.length
-                                    ? detector.signals.join(", ")
-                                    : "—"}
-                                </Typography>
-                              </Stack>
-                            </Paper>
-                          )
+                                </Paper>
+                              );
+                            })}
+                          </Stack>
                         )}
                       </Box>
-                    </Box>
-                  </Stack>
-                </CardContent>
-              </Card>
-            )}
-          </Box>
-        </Box>
+
+                      <Box>
+                        <Typography
+                          variant="subtitle1"
+                          sx={{ color: "#0F172A", fontWeight: 700, mb: 1 }}
+                        >
+                          Détecteurs
+                        </Typography>
+                        <Box
+                          sx={{
+                            display: "grid",
+                            gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                            gap: 1.5,
+                          }}
+                        >
+                          {Object.entries(result.detectors || {}).map(
+                            ([name, detector]) => (
+                              <Paper
+                                key={name}
+                                sx={{
+                                  p: 1.5,
+                                  border: "1px solid #E2E8F0",
+                                  boxShadow: "none",
+                                }}
+                              >
+                                <Stack spacing={0.75}>
+                                  <Stack
+                                    direction="row"
+                                    justifyContent="space-between"
+                                    spacing={1}
+                                  >
+                                    <Typography
+                                      variant="body2"
+                                      sx={{
+                                        color: "#0F172A",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      {DETECTOR_LABELS[name] || name}
+                                    </Typography>
+                                    <Chip
+                                      label={
+                                        detector.triggered
+                                          ? "Actif"
+                                          : "Inactif"
+                                      }
+                                      size="small"
+                                      sx={{
+                                        bgcolor: detector.triggered
+                                          ? "#FEE2E2"
+                                          : "#DCFCE7",
+                                        color: detector.triggered
+                                          ? "#B91C1C"
+                                          : "#15803D",
+                                        fontWeight: 700,
+                                      }}
+                                    />
+                                  </Stack>
+                                  <Typography
+                                    variant="caption"
+                                    sx={{ color: "#334155" }}
+                                  >
+                                    Score : {detector.score}
+                                  </Typography>
+                                  {(detector.signals || []).length ? (
+                                    <Stack
+                                      direction="row"
+                                      spacing={0.5}
+                                      flexWrap="wrap"
+                                      useFlexGap
+                                    >
+                                      {detector.signals.map((signal) => (
+                                        <Chip
+                                          key={signal}
+                                          label={signal}
+                                          size="small"
+                                          sx={{
+                                            height: 20,
+                                            fontSize: 11,
+                                            bgcolor: "#EFF6FF",
+                                            color: "#1D4ED8",
+                                          }}
+                                        />
+                                      ))}
+                                    </Stack>
+                                  ) : (
+                                    <Typography
+                                      variant="caption"
+                                      sx={{ color: "#64748B" }}
+                                    >
+                                      —
+                                    </Typography>
+                                  )}
+                                </Stack>
+                              </Paper>
+                            )
+                          )}
+                        </Box>
+                      </Box>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              )}
+            </Stack>
+          </Grid>
+        </Grid>
       </Box>
     </Box>
   );
