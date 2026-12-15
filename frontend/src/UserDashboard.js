@@ -235,7 +235,7 @@ function UserDashboard({ handleLogout }) {
     const startedAt = performance.now();
 
     try {
-      const response = await apiClient.post("/predict", payload);
+      const response = await apiClient.post("/v2/cockpit/predict", payload);
       const latencyMs = Math.round(performance.now() - startedAt);
       setResult({ ...response.data, latencyMs });
     } catch (submitError) {
