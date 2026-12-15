@@ -1,11 +1,43 @@
+# Version control
 .git
-.venv
-venv
-node_modules
-__pycache__
-*.pyc
-*.pyd
-instance
-.pytest_cache
-build
-dist
+.gitignore
+
+# Local environments and dependencies
+**/.venv
+**/venv
+**/node_modules
+
+# Python caches
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+
+# Build outputs
+**/build
+**/dist
+**/coverage
+
+# Local runtime data (never baked into images)
+**/instance
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.log
+backups
+logs
+
+# Secrets and local env files (injected at runtime via env_file)
+.env
+**/.env
+**/.env.*
+!.env.example
+
+# Academic / isolated artifacts not used by the runtime
+experimental
+
+# Documentation not required at runtime
+docs
