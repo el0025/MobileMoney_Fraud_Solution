@@ -1,5 +1,7 @@
 # Rapport de bugs et observations — Lot 0
 
+Date du gel : 2026-12-15
+
 ## Résultat de la suite
 
 Commande exécutée :
@@ -8,44 +10,54 @@ Commande exécutée :
 .\backend\venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat : **6 tests réussis**.
+Résultat : **45 tests réussis**.
 
-Aucun bug fonctionnel bloquant n'a été révélé par les scénarios demandés :
+Le build frontend a également été exécuté avec succès :
 
-- authentification valide et invalide ;
-- refus d'une route administrateur sans token ;
-- autorisation d'une route administrateur avec un token admin ;
-- réponse valide de `/predict` avec score et décision ;
-- refus de `/transactions` pour un utilisateur de rôle `user`.
+```powershell
+cd frontend
+npm.cmd run build
+```
 
-## Observations à traiter ultérieurement
+## Bugs et risques constatés
 
-### 1. Dépendances d'exécution incomplètes
+### 1. Collision possible des JWT sans `jti`
 
-`backend/requirements.txt` ne déclare pas plusieurs dépendances importées par
-l'application :
+Les access tokens générés par `/login` ne contiennent pas de `jti`. Deux
+connexions identiques dans la même seconde peuvent recevoir le même token.
+Un logout peut alors invalider l'autre session.
 
-- `bcrypt` ;
-- `Flask-Limiter` ;
-- `Flask-SocketIO` ;
-- `PyJWT` ;
-- `python-dotenv`.
+Ce défaut est reproduit par la caractérisation et devra être corrigé lors de
+la migration de l'authentification vers PostgreSQL.
 
-Une installation de production réalisée uniquement depuis ce fichier peut donc
-échouer au démarrage. `backend/requirements-dev.txt` les déclare temporairement
-pour rendre les tests reproductibles, mais elles devront être replacées dans les
-dépendances d'exécution.
+### 2. Email utilisateur présent dans les logs de logout
 
-### 2. Stockage en mémoire des limites de débit
+Le handler `/logout` journalise l'adresse email de l'utilisateur. Cette donnée
+personnelle doit être retirée ou pseudonymisée avant le pilote.
 
-`Flask-Limiter` signale que son stockage par défaut est en mémoire. En production
-multi-processus, les limites peuvent être incohérentes ou facilement contournées
-entre plusieurs workers. Il faudra configurer un stockage partagé, par exemple
-Redis.
+### 3. Messages et logs backend corrompus
 
-### 3. Sérialisation XGBoost historique
+Plusieurs chaînes d'erreur et commentaires de `backend/app.py` contiennent du
+mojibake. Les messages destinés aux utilisateurs et les logs d'exploitation
+doivent être nettoyés.
 
-Le chargement des modèles produit un avertissement indiquant qu'un modèle
-XGBoost a été sérialisé avec une version antérieure. Le test `/predict` réussit,
-mais il faudra réexporter ce modèle dans un format XGBoost supporté avant une
-montée de version majeure.
+### 4. Cœur legacy chargé au démarrage
+
+`backend/app.py` importe encore les services ML legacy et charge huit modèles
+`.pkl`, alors que le moteur v2 n'en dépend pas.
+
+### 5. Authentification SQLite
+
+Les utilisateurs et la blacklist JWT restent dans `backend/users.db`. Cette
+base n'est pas adaptée à un déploiement PostgreSQL multi-conteneurs.
+
+### 6. Clé API dans le navigateur
+
+Le cockpit utilise `REACT_APP_API_KEY` en développement, alors que le build
+Docker ne fournit pas cette clé. Le cockpit doit passer par un endpoint
+interne protégé par JWT.
+
+### 7. Absence de migrations Alembic
+
+Le schéma est créé par `db.create_all()`. Une migration versionnée est requise
+avant le pilote.
