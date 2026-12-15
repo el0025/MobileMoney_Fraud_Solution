@@ -106,13 +106,13 @@ function App() {
   // Download the transactions report.
   const handleDownloadReport = async () => {
     try {
-      const response = await apiClient.get("/download-report", {
+      const response = await apiClient.get("/v2/transactions/export", {
         responseType: "blob",
       });
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement("a");
       link.href = url;
-      link.setAttribute("download", "transactions_report.csv");
+      link.setAttribute("download", "fraud_evaluations_v2.csv");
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

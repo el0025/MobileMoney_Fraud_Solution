@@ -23,7 +23,7 @@ def test_login_invalide_est_refuse(client):
 
 
 def test_route_admin_sans_token_est_refusee(client):
-    response = client.get("/users")
+    response = client.get("/v2/users")
 
     assert response.status_code == 401
     assert response.get_json()["error"] == "Token manquant"
@@ -31,7 +31,7 @@ def test_route_admin_sans_token_est_refusee(client):
 
 def test_route_admin_avec_token_admin_est_autorisee(client, admin_token):
     response = client.get(
-        "/users",
+        "/v2/users",
         headers={"Authorization": f"Bearer {admin_token}"},
     )
 

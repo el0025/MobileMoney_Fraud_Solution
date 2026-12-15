@@ -3,7 +3,7 @@
   "info": {
     "title": "Fraud Detection B2B API",
     "version": "2.0.0",
-    "description": "API de détection de fraude Mobile Money en Shadow Mode."
+    "description": "API de détection de fraude pour les paiements mobiles."
   },
   "servers": [
     {
@@ -18,7 +18,7 @@
   "paths": {
     "/predict": {
       "post": {
-        "summary": "Évaluer une transaction Mobile Money",
+        "summary": "Évaluer une transaction",
         "operationId": "predict",
         "security": [
           {
@@ -63,7 +63,7 @@
     },
     "/v2/predict": {
       "post": {
-        "summary": "Évaluer une transaction Mobile Money v2",
+        "summary": "Évaluer une transaction v2",
         "operationId": "predictV2",
         "security": [
           {
@@ -106,10 +106,145 @@
         }
       }
     },
+    "/v2/transactions": {
+      "get": {
+        "summary": "Lister les évaluations v2",
+        "operationId": "listEvaluations",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Liste paginée des évaluations"
+          },
+          "401": {
+            "description": "Jeton manquant ou invalide"
+          },
+          "403": {
+            "description": "Rôle insuffisant"
+          }
+        }
+      }
+    },
+    "/v2/transactions/review-queue": {
+      "get": {
+        "summary": "File de revue manuelle",
+        "operationId": "reviewQueue",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Évaluations en attente de revue"
+          }
+        }
+      }
+    },
+    "/v2/transactions/{transaction_id}/review": {
+      "patch": {
+        "summary": "Qualifier une évaluation",
+        "operationId": "reviewEvaluation",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verdict enregistré"
+          },
+          "400": {
+            "description": "Verdict invalide"
+          },
+          "404": {
+            "description": "Évaluation introuvable"
+          }
+        }
+      }
+    },
+    "/v2/transactions/export": {
+      "get": {
+        "summary": "Exporter les évaluations en CSV",
+        "operationId": "exportEvaluations",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fichier CSV"
+          }
+        }
+      }
+    },
+    "/v2/metrics": {
+      "get": {
+        "summary": "Métriques opérationnelles v2",
+        "operationId": "metricsV2",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compteurs par décision et niveau de risque"
+          }
+        }
+      }
+    },
+    "/v2/audit-logs": {
+      "get": {
+        "summary": "Journal d'audit",
+        "operationId": "auditLogs",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Événements d'audit paginés"
+          }
+        }
+      }
+    },
+    "/v2/users": {
+      "get": {
+        "summary": "Lister les utilisateurs",
+        "operationId": "listUsers",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Utilisateurs enregistrés"
+          }
+        }
+      }
+    },
     "/system/health": {
       "get": {
         "summary": "État de santé du service",
         "operationId": "health",
+        "security": [],
         "responses": {
           "200": {
             "description": "Service disponible"
@@ -127,6 +262,11 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-API-Key"
+      },
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
       }
     },
     "schemas": {

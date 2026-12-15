@@ -3,7 +3,7 @@ def test_utilisateur_standard_ne_peut_pas_lister_toutes_les_transactions(
     user_token,
 ):
     response = client.get(
-        "/transactions",
+        "/v2/transactions",
         headers={"Authorization": f"Bearer {user_token}"},
     )
 

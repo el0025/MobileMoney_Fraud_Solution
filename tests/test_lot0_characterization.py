@@ -41,7 +41,7 @@ def test_logout_revokes_access_token_and_clears_refresh_cookie(client):
     access_token = _make_access_token("admin", "lot0-logout@test.local")
     headers = {"Authorization": f"Bearer {access_token}"}
 
-    before_logout = client.get("/users", headers=headers)
+    before_logout = client.get("/v2/users", headers=headers)
     assert before_logout.status_code == 200
 
     logout_response = client.post("/logout", headers=headers)
@@ -51,7 +51,7 @@ def test_logout_revokes_access_token_and_clears_refresh_cookie(client):
     assert "refresh_token=;" in set_cookie
     assert "Expires=Thu, 01 Jan 1970" in set_cookie
 
-    after_logout = client.get("/users", headers=headers)
+    after_logout = client.get("/v2/users", headers=headers)
     assert after_logout.status_code == 401
 
 

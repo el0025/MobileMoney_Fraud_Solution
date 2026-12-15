@@ -244,7 +244,7 @@ def test_v2_predict_rejects_invalid_currency(backend_app):
 def test_access_token_is_accepted_on_api_route(backend_app):
     access_token = _make_token("access")
     response = backend_app.app.test_client().get(
-        "/users",
+        "/v2/users",
         headers={"Authorization": f"Bearer {access_token}"},
     )
 
@@ -254,7 +254,7 @@ def test_access_token_is_accepted_on_api_route(backend_app):
 def test_refresh_token_is_rejected_on_api_route(backend_app):
     refresh_token = _make_token("refresh")
     response = backend_app.app.test_client().get(
-        "/users",
+        "/v2/users",
         headers={"Authorization": f"Bearer {refresh_token}"},
     )
 
