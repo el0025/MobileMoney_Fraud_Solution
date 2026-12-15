@@ -103,6 +103,26 @@ def backend_app(tmp_path_factory):
         spec.loader.exec_module(module)
         module.app.config.update(TESTING=True)
         module.limiter.enabled = False
+        with module.app.app_context():
+            module.db.create_all()
+            tenant = module.ensure_default_tenant()
+            for email, role in (
+                (ADMIN_EMAIL, "admin"),
+                (USER_EMAIL, "user"),
+            ):
+                password_hash = bcrypt.hashpw(
+                    TEST_PASSWORD.encode("utf-8"),
+                    bcrypt.gensalt(),
+                ).decode("utf-8")
+                module.db.session.add(
+                    module.User(
+                        tenant_id=tenant.id,
+                        email=email,
+                        password_hash=password_hash,
+                        role=role,
+                    )
+                )
+            module.db.session.commit()
         yield module
     finally:
         os.chdir(original_cwd)
