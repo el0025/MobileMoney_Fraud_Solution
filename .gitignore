@@ -20,6 +20,9 @@ instance/*.db
 users.db
 transactions.db
 
+# Sauvegardes locales hors Git
+backups/
+
 # Node.js
 node_modules/
 build/

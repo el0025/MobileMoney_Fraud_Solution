@@ -1,12 +1,54 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
+import {
+  Alert,
+  Box,
+  Button,
+  IconButton,
+  InputAdornment,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
+import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
+import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import RuleOutlinedIcon from "@mui/icons-material/RuleOutlined";
+import SecurityRoundedIcon from "@mui/icons-material/SecurityRounded";
+import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+
+const LOGIN_POINTS = [
+  {
+    icon: <SecurityRoundedIcon />,
+    title: "Analyse de risque structurée",
+    description:
+      "Quatre détecteurs spécialisés et un score de risque explicable.",
+  },
+  {
+    icon: <InsightsOutlinedIcon />,
+    title: "Décision lisible",
+    description:
+      "Approve, review ou decline avec action recommandée et latence.",
+  },
+  {
+    icon: <RuleOutlinedIcon />,
+    title: "Revue opérationnelle",
+    description:
+      "File de qualification et décisions analyste documentées.",
+  },
+];
 
 const LoginPage = ({ onLogin, error }) => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async () => {
+  const handleLogin = async (event) => {
+    event.preventDefault();
+
     if (!email || !password || loading) {
       return;
     }
@@ -21,123 +63,223 @@ const LoginPage = ({ onLogin, error }) => {
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "center",
-        alignItems: "center",
+    <Box
+      sx={{
         minHeight: "100vh",
-        background: "linear-gradient(to bottom right, #1f2937, #374151)",
-        position: "relative",
-        paddingTop: "60px",
+        display: "grid",
+        gridTemplateColumns: { xs: "1fr", lg: "5fr 7fr" },
+        bgcolor: "#F8FAFC",
       }}
     >
-      <div
-        style={{
-          backgroundColor: "#1f2937",
-          padding: "40px",
-          borderRadius: "12px",
-          boxShadow: "0 10px 25px rgba(0, 0, 0, 0.5)",
-          width: "100%",
-          maxWidth: "400px",
-          color: "white",
-          textAlign: "center",
+      <Box
+        sx={{
+          display: { xs: "none", lg: "flex" },
+          flexDirection: "column",
+          justifyContent: "space-between",
+          p: 6,
+          bgcolor: "#0F172A",
+          color: "#FFFFFF",
+          backgroundImage:
+            "radial-gradient(circle at 20% 20%, rgba(37, 99, 235, 0.38), transparent 38%), linear-gradient(145deg, #0F172A 0%, #172554 100%)",
         }}
       >
-        <h2 style={{ fontSize: "24px", marginBottom: "20px" }}>Connexion</h2>
-
-        {error && (
-          <div
-            style={{
-              backgroundColor: "#f87171",
-              padding: "10px",
-              borderRadius: "8px",
-              marginBottom: "20px",
+        <Box>
+          <Typography
+            variant="overline"
+            sx={{
+              color: "#93C5FD",
+              fontWeight: 800,
+              letterSpacing: "0.14em",
             }}
           >
-            {error}
-          </div>
-        )}
-
-        <div style={{ textAlign: "left", marginBottom: "15px" }}>
-          <label style={{ fontSize: "14px", fontWeight: "600" }}>
-            Email:
-          </label>
-          <input
-            type="text"
-            placeholder="Enter your email..."
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "10px",
-              marginTop: "5px",
-              borderRadius: "8px",
-              backgroundColor: "#374151",
-              color: "white",
-              border: "none",
-              outline: "none",
+            Plateforme d’analyse transactionnelle
+          </Typography>
+          <Typography
+            component="h1"
+            sx={{
+              mt: 2,
+              fontSize: 42,
+              lineHeight: 1.1,
+              fontWeight: 850,
+              letterSpacing: "-0.03em",
+              maxWidth: 520,
             }}
-          />
-        </div>
-
-        <div style={{ textAlign: "left", marginBottom: "25px" }}>
-          <label style={{ fontSize: "14px", fontWeight: "600" }}>
-            Password:
-          </label>
-          <input
-            type="password"
-            placeholder="Enter your password..."
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "10px",
-              marginTop: "5px",
-              borderRadius: "8px",
-              backgroundColor: "#374151",
-              color: "white",
-              border: "none",
-              outline: "none",
+          >
+            Détection de fraude pour les paiements mobiles
+          </Typography>
+          <Typography
+            sx={{
+              mt: 2.5,
+              color: "#CBD5E1",
+              fontSize: 17,
+              lineHeight: 1.65,
+              maxWidth: 500,
             }}
-          />
-        </div>
+          >
+            Un espace de travail unique pour évaluer les transactions,
+            comprendre les signaux et documenter les décisions.
+          </Typography>
+        </Box>
 
-        <button
-          onClick={handleLogin}
-          disabled={loading}
-          style={{
+        <Stack spacing={2.5} sx={{ my: 6 }}>
+          {LOGIN_POINTS.map((point) => (
+            <Stack key={point.title} direction="row" spacing={1.5}>
+              <Box
+                sx={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 2,
+                  bgcolor: "rgba(255,255,255,0.08)",
+                  color: "#93C5FD",
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {point.icon}
+              </Box>
+              <Box>
+                <Typography sx={{ fontWeight: 750 }}>
+                  {point.title}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ color: "#94A3B8", mt: 0.25 }}
+                >
+                  {point.description}
+                </Typography>
+              </Box>
+            </Stack>
+          ))}
+        </Stack>
+
+        <Typography variant="caption" sx={{ color: "#94A3B8" }}>
+          Accès protégé — jeton d’accès conservé uniquement en mémoire.
+        </Typography>
+      </Box>
+
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          px: { xs: 2, md: 4 },
+          py: { xs: 4, md: 6 },
+        }}
+      >
+        <Paper
+          elevation={0}
+          sx={{
             width: "100%",
-            backgroundColor: "#3b82f6",
-            padding: "12px",
-            borderRadius: "8px",
-            fontWeight: "bold",
-            fontSize: "16px",
-            transition: "background 0.3s",
-            border: "none",
-            cursor: loading ? "not-allowed" : "pointer",
-            opacity: loading ? 0.7 : 1,
+            maxWidth: 440,
+            p: { xs: 3, sm: 4 },
+            border: "1px solid #E2E8F0",
+            boxShadow: "0 18px 45px rgba(15, 23, 42, 0.08)",
           }}
-          onMouseOver={(e) =>
-            !loading && (e.currentTarget.style.backgroundColor = "#2563eb")
-          }
-          onMouseOut={(e) =>
-            !loading && (e.currentTarget.style.backgroundColor = "#3b82f6")
-          }
         >
-          {loading ? "Connexion..." : "Log On"}
-        </button>
+          <Stack spacing={3} component="form" onSubmit={handleLogin}>
+            <Box>
+              <Typography
+                sx={{
+                  color: "#0F172A",
+                  fontSize: 28,
+                  fontWeight: 850,
+                  letterSpacing: "-0.02em",
+                }}
+              >
+                Connexion
+              </Typography>
+              <Typography sx={{ color: "#64748B", mt: 0.75 }}>
+                Accédez à votre espace de travail.
+              </Typography>
+            </Box>
 
-        <div style={{ marginTop: "20px" }}>
-          <Link
-            to="/"
-            style={{ color: "#60a5fa", textDecoration: "underline" }}
-          >
-            Home
-          </Link>
-        </div>
-      </div>
-    </div>
+            {error && (
+              <Alert severity="error" sx={{ border: "1px solid #FECACA" }}>
+                {error}
+              </Alert>
+            )}
+
+            <Stack spacing={2}>
+              <TextField
+                label="Adresse e-mail"
+                type="email"
+                size="small"
+                placeholder="nom@entreprise.com"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                fullWidth
+                required
+                autoComplete="username"
+              />
+
+              <TextField
+                label="Mot de passe"
+                type={showPassword ? "text" : "password"}
+                size="small"
+                placeholder="Votre mot de passe"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                fullWidth
+                required
+                autoComplete="current-password"
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        onClick={() => setShowPassword((current) => !current)}
+                        edge="end"
+                        aria-label={
+                          showPassword
+                            ? "Masquer le mot de passe"
+                            : "Afficher le mot de passe"
+                        }
+                      >
+                        {showPassword ? (
+                          <VisibilityOffOutlinedIcon />
+                        ) : (
+                          <VisibilityOutlinedIcon />
+                        )}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                }}
+              />
+            </Stack>
+
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={loading}
+              fullWidth
+              startIcon={<LockOutlinedIcon />}
+              sx={{
+                py: 1.25,
+                bgcolor: "#2563EB",
+                fontWeight: 800,
+                "&:hover": { bgcolor: "#1D4ED8" },
+              }}
+            >
+              {loading ? "Connexion en cours..." : "Se connecter"}
+            </Button>
+
+            <Button
+              component={Link}
+              to="/"
+              variant="text"
+              startIcon={<ArrowBackRoundedIcon />}
+              sx={{
+                color: "#475569",
+                fontWeight: 700,
+                alignSelf: "center",
+              }}
+            >
+              Retour à l’accueil
+            </Button>
+          </Stack>
+        </Paper>
+      </Box>
+    </Box>
   );
 };
 

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
 import {
   Alert,
   AppBar,
@@ -277,12 +278,17 @@ function UserDashboard({ handleLogout }) {
           }}
         >
           <Stack direction="row" alignItems="center" spacing={1.5}>
-            <Typography
-              variant="h6"
-              sx={{ color: "#0F172A", fontWeight: 800, whiteSpace: "nowrap" }}
-            >
-              ShieldMoMo • Détection Fraude v2
-            </Typography>
+            <Box>
+              <Typography
+                variant="subtitle1"
+                sx={{ color: "#0F172A", fontWeight: 800, lineHeight: 1.2 }}
+              >
+                Détection de fraude — Paiements mobiles
+              </Typography>
+              <Typography variant="caption" sx={{ color: "#64748B" }}>
+                Cockpit d’analyse et de décision
+              </Typography>
+            </Box>
             <Chip
               label="API v2 Active"
               size="small"
@@ -496,11 +502,7 @@ function UserDashboard({ handleLogout }) {
                   />
 
                   <TextField
-                    label={
-                      requiresReceiver
-                        ? "Bénéficiaire (receiver_id) *"
-                        : "Bénéficiaire (receiver_id)"
-                    }
+                    label="Bénéficiaire (receiver_id)"
                     size="small"
                     value={form.receiver_id}
                     onChange={(event) =>
@@ -512,11 +514,7 @@ function UserDashboard({ handleLogout }) {
                   />
 
                   <TextField
-                    label={
-                      requiresAgent
-                        ? "Agent (agent_id) *"
-                        : "Agent (agent_id)"
-                    }
+                    label="Agent (agent_id)"
                     size="small"
                     value={form.agent_id}
                     onChange={(event) =>
@@ -686,10 +684,23 @@ function UserDashboard({ handleLogout }) {
                     bgcolor: "#FFFFFF",
                   }}
                 >
-                  <Typography sx={{ color: "#64748B" }}>
-                    Soumettez une transaction pour obtenir un verdict en
-                    temps réel.
-                  </Typography>
+                  <Stack spacing={1.25} alignItems="center">
+                    <InsightsOutlinedIcon
+                      sx={{ color: "#2563EB", fontSize: 32 }}
+                    />
+                    <Typography
+                      sx={{ color: "#0F172A", fontWeight: 750 }}
+                    >
+                      Prêt pour une nouvelle analyse
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      sx={{ color: "#64748B", maxWidth: 340 }}
+                    >
+                      Renseignez la transaction ou sélectionnez un scénario,
+                      puis lancez l’analyse pour consulter le verdict.
+                    </Typography>
+                  </Stack>
                 </Card>
               ) : (
                 <Card sx={{ borderLeft: `6px solid ${decisionColor}` }}>

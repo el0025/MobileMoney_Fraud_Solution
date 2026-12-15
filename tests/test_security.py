@@ -29,6 +29,22 @@ def test_refresh_reads_cookie_and_rotates_token(client):
     assert "refresh_token=" in response.headers.get("Set-Cookie", "")
 
 
+def test_refresh_preflight_allows_credentials(client):
+    response = client.options(
+        "/refresh",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type",
+        },
+    )
+
+    assert response.headers["Access-Control-Allow-Origin"] == (
+        "http://localhost:3000"
+    )
+    assert response.headers["Access-Control-Allow-Credentials"] == "true"
+
+
 def test_multi_tenant_isolation(backend_app):
     redis_client = fakeredis.FakeStrictRedis(decode_responses=True)
     backend_app.redis_velocity_service.redis_client = redis_client
