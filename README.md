@@ -1,33 +1,63 @@
-# Application de détection de fraudes avec Machine Learning
+# Détection de fraude Mobile Money — API v2
 
-Ce projet a été développé dans le cadre de mon mémoire de licence.  
-Il permet d’identifier et bloquer des transactions financières frauduleuses avant leur validation, 
-grâce à plusieurs modèles de Machine Learning (Random Forest, XGBoost, LightGBM).
+Plateforme B2B de détection de fraude pour les paiements Mobile Money
+(PAYIN, P2P, PAYOUT, CASHOUT). Le backend Flask expose une API v2 de scoring
+et de décision ; le frontend React fournit un cockpit d'analyse et une file de
+revue analyste.
 
-## Structure du projet
-- **backend/** → API Flask (Python), chargement des modèles ML, base de données SQLite.
-- **frontend/** → Interface utilisateur en React.
-- **models/** → Modèles entraînés (`.pkl`) utilisés pour les prédictions.
-- **scripts/** → Scripts d’analyse et génération de données.
+## Architecture
 
-## Installation
+- `backend/` : API Flask, validation Pydantic, détecteurs de fraude, compteurs
+  Redis, persistance PostgreSQL, authentification JWT et clés API partenaires.
+- `frontend/` : cockpit React/MUI (analyse et espace admin).
+- `nginx/` : sert le frontend buildé et proxifie l'API.
+- `docs/` : spécification OpenAPI, collection Postman, guide Shadow Mode,
+  documentation performance.
+- `tests/` : tests de non-régression.
+- `docker-compose.yml` : PostgreSQL 16, Redis, backend Gunicorn et Nginx.
 
-### Backend (Flask)
-```bash
-cd backend
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python app.py
+## Démarrage avec Docker
 
+Prérequis : Docker Desktop.
 
-Frontend (React)
+1. Créer le fichier d'environnement à partir de l'exemple et renseigner les
+   secrets :
+   `Copy-Item .env.example .env`
+2. Construire et démarrer la stack :
+   `docker compose up -d --build`
+3. Vérifier l'état :
+   `docker compose ps`
+   puis `http://localhost/system/health`
+4. Ouvrir l'application : `http://localhost`
+5. Créer ou réinitialiser les comptes locaux si nécessaire :
+   `docker compose exec -T backend python scripts/seed_local_users.py "<mot-de-passe-fort>"`
 
-cd frontend
-npm install
-npm start
+## Endpoints principaux
 
+- `POST /predict` et `POST /v2/predict` : évaluation B2B (`X-API-Key`).
+- `POST /v2/cockpit/predict` : évaluation depuis le cockpit (JWT utilisateur).
+- `PATCH /v2/transactions/<transaction_id>/review` : qualification analyste
+  (admin).
+- `GET /v2/transactions/review-queue` : file de revue manuelle (admin).
+- `GET /system/health` : supervision API, PostgreSQL et Redis.
+- `GET /openapi.json` : spécification OpenAPI.
 
-Auteur
+## Tests
 
-👤 Elvis Lutete (@el0025)
+Depuis la racine :
+
+`backend\venv\Scripts\python.exe -m pytest -q`
+
+## Documentation
+
+- [OpenAPI](docs/openapi.json)
+- [Collection Postman](docs/postman_collection.json)
+- [Guide Shadow Mode](docs/SHADOW_MODE_GUIDE.md)
+- [Performance](docs/PERFORMANCE.md)
+
+## Sécurité
+
+- Mots de passe hachés avec bcrypt.
+- JWT d'accès courts et refresh en cookie HttpOnly.
+- Clés API partenaires isolées par tenant, absentes du frontend.
+- Secrets lus depuis `.env`, fichier ignoré par Git.

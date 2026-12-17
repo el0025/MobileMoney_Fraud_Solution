@@ -1,6 +1,5 @@
 import importlib.util
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -16,50 +15,10 @@ ADMIN_EMAIL = "admin@test.local"
 USER_EMAIL = "user@test.local"
 
 
-def _create_users_database(database_path):
-    connection = sqlite3.connect(database_path)
-    cursor = connection.cursor()
-    cursor.execute(
-        """
-        CREATE TABLE users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT UNIQUE,
-            password TEXT,
-            role TEXT
-        )
-        """
-    )
-    cursor.execute(
-        """
-        CREATE TABLE token_blacklist (
-            token TEXT PRIMARY KEY,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-    )
-
-    password_hash = bcrypt.hashpw(
-        TEST_PASSWORD.encode("utf-8"),
-        bcrypt.gensalt(),
-    ).decode("utf-8")
-
-    cursor.executemany(
-        "INSERT INTO users (email, password, role) VALUES (?, ?, ?)",
-        [
-            (ADMIN_EMAIL, password_hash, "admin"),
-            (USER_EMAIL, password_hash, "user"),
-        ],
-    )
-    connection.commit()
-    connection.close()
-
-
 @pytest.fixture(scope="session")
 def backend_app(tmp_path_factory):
     runtime_dir = tmp_path_factory.mktemp("backend-runtime")
-    users_database = runtime_dir / "users.db"
     transactions_database = runtime_dir / "transactions.db"
-    _create_users_database(users_database)
 
     original_cwd = Path.cwd()
     environment_names = (
@@ -69,8 +28,8 @@ def backend_app(tmp_path_factory):
         "FRONTEND_URL",
         "JWT_SECRET",
         "PYTHONIOENCODING",
-        "USERS_DB_PATH",
-        "TRANSACTIONS_DB_PATH",
+        "REDIS_URL",
+        "TENANT_API_KEYS",
     )
     original_environment = {
         name: os.environ.get(name) for name in environment_names
@@ -84,8 +43,8 @@ def backend_app(tmp_path_factory):
             "FRONTEND_URL": "http://localhost:3000",
             "JWT_SECRET": "test-jwt-secret-with-at-least-32-bytes",
             "PYTHONIOENCODING": "utf-8",
-            "USERS_DB_PATH": str(users_database),
-            "TRANSACTIONS_DB_PATH": str(transactions_database),
+            "REDIS_URL": "",
+            "TENANT_API_KEYS": "{}",
         }
     )
 

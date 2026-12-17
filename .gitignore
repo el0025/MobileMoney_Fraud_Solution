@@ -12,15 +12,18 @@ __pycache__/
 # Logs
 *.log
 
-# Environnements secrets
+# Secrets et configuration locale
 .env
 
-# Base de données SQLite temporaire (si générée localement)
-instance/*.db
+# Données locales (jamais versionnées)
+instance/
+*.db
+*.sqlite
+*.sqlite3
 users.db
 transactions.db
 
-# Sauvegardes locales hors Git
+# Sauvegardes et archives locales hors Git
 backups/
 
 # Node.js
@@ -28,5 +31,6 @@ node_modules/
 build/
 dist/
 
-# VS Code settings
+# IDE
+.idea/
 .vscode/

@@ -36,8 +36,3 @@ logs
 **/.env.*
 !.env.example
 
-# Academic / isolated artifacts not used by the runtime
-experimental
-
-# Documentation not required at runtime
-docs

@@ -7,7 +7,6 @@ import concurrent.futures
 import importlib.util
 import json
 import os
-import sqlite3
 import statistics
 import sys
 import tempfile
@@ -65,9 +64,7 @@ def load_app_in_process():
         sys.path.insert(0, str(BACKEND_DIR))
 
     runtime_dir = Path(tempfile.mkdtemp(prefix="benchmark-runtime-"))
-    users_db = runtime_dir / "users.db"
     transactions_db = runtime_dir / "transactions.db"
-    sqlite3.connect(users_db).close()
 
     os.environ.update(
         {
@@ -77,8 +74,8 @@ def load_app_in_process():
             "JWT_SECRET": "benchmark-secret-with-at-least-32-bytes",
             "PYTHONIOENCODING": "utf-8",
             "COOKIE_SECURE": "false",
-            "USERS_DB_PATH": str(users_db),
-            "TRANSACTIONS_DB_PATH": str(transactions_db),
+            "REDIS_URL": "",
+            "TENANT_API_KEYS": "{}",
         }
     )
 
@@ -91,6 +88,8 @@ def load_app_in_process():
     spec.loader.exec_module(module)
     module.app.config.update(TESTING=True)
     module.limiter.enabled = False
+    with module.app.app_context():
+        module.db.create_all()
 
     import fakeredis
 

@@ -10,7 +10,6 @@ import io
 import hashlib
 import uuid
 from pathlib import Path
-import sqlite3
 import datetime
 from flask_socketio import SocketIO
 from flask import Flask, request, jsonify, send_file
@@ -26,11 +25,6 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
 BASE_DIR = str(Path(__file__).resolve().parent)
-USERS_DB_PATH = os.getenv("USERS_DB_PATH", os.path.join(BASE_DIR, "users.db"))
-TRANSACTIONS_DB_PATH = os.getenv(
-    "TRANSACTIONS_DB_PATH",
-    os.path.join(BASE_DIR, "instance", "transactions.db"),
-)
 JWT_SECRET = os.getenv("JWT_SECRET")
 
 if not JWT_SECRET:
@@ -172,18 +166,13 @@ def require_api_key(f):
     return wrapper
 
 
-# Seuil configurable (valeur par défaut : 0.35)
-FRAUD_THRESHOLD = 0.35
-
-# Les jeux de données et fonctionnalités associées sont isolés dans experimental/.
-optimal_data = None
-
 # Configuration de l'application
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-default_database_url = f"sqlite:///{Path(TRANSACTIONS_DB_PATH).as_posix()}"
-DATABASE_URL = os.getenv('DATABASE_URL', default_database_url)
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise Exception("DATABASE_URL manquant dans .env")
 app = Flask(__name__)
 redis_velocity_service = RedisVelocityService()
 
@@ -383,39 +372,6 @@ def ensure_default_tenant():
         db.session.add(tenant)
         db.session.commit()
     return tenant
-
-
-def migrate_legacy_users():
-    legacy_path = USERS_DB_PATH
-    if not os.path.exists(legacy_path):
-        return 0
-
-    legacy_conn = sqlite3.connect(legacy_path)
-    legacy_cursor = legacy_conn.cursor()
-    legacy_cursor.execute(
-        "SELECT email, password, role FROM users ORDER BY id"
-    )
-    legacy_rows = legacy_cursor.fetchall()
-    legacy_conn.close()
-
-    tenant = ensure_default_tenant()
-    migrated = 0
-    for email, password_hash, role in legacy_rows:
-        if User.query.filter_by(email=email).first() is not None:
-            continue
-        user = User(
-            tenant_id=tenant.id,
-            email=email,
-            password_hash=password_hash,
-            role=role,
-            is_active=True,
-        )
-        db.session.add(user)
-        migrated += 1
-
-    if migrated:
-        db.session.commit()
-    return migrated
 
 
 def audit_event(action, tenant_id=None, actor_id=None,
@@ -805,27 +761,10 @@ def cockpit_predict_v2():
     response, status_code = predict_v2_service.evaluate(body, tenant_id)
     return jsonify(response), status_code
 
-# Création automatique du dossier instance et de la base si elle n'existe pas
-instance_dir = os.path.join(BASE_DIR, "instance")
-os.makedirs(instance_dir, exist_ok=True)
-
-if (
-    not os.path.exists(TRANSACTIONS_DB_PATH)
-    and os.getenv("ALEMBIC_CONTEXT") != "1"
-):
-    with app.app_context():
-        db.create_all()
-        logging.info("Base de données créée automatiquement car elle n'existait pas.")
-else:
-    logging.info("Base de données existante détectée, aucune création nécessaire.")
-
-
-
 def init_db():
     with app.app_context():
         db.create_all()
         ensure_default_tenant()
-        migrate_legacy_users()
         sync_api_keys_from_env()
 
 
@@ -846,6 +785,7 @@ def openapi_specification():
 
 
 @app.route('/system/health')
+@limiter.exempt
 def system_health():
     database_ok = True
     redis_ok = True

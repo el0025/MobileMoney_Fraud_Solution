@@ -9,6 +9,7 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ ./backend/
+COPY docs/openapi.json ./docs/openapi.json
 WORKDIR /app/backend
 
 EXPOSE 5000
