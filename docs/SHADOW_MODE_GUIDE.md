@@ -85,3 +85,8 @@ fetch("http://localhost/predict", {
 - Recall sur les fraudes avérées ;
 - taux de faux positifs sur les clients légitimes ;
 - volume estimé de revue manuelle générée par les décisions `REVIEW`.
+
+## Voir aussi
+
+- [Onboarding pilote](PILOT_ONBOARDING.md) : attribution des clés API par
+  tenant, checklist de démarrage et critères go/no-go.

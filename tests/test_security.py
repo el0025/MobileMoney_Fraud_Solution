@@ -100,3 +100,49 @@ def test_history_deletion_routes_are_removed(client, admin_token):
 
     assert delete_history.status_code == 404
     assert delete_single.status_code == 404
+
+
+def test_admin_transactions_are_tenant_scoped(
+    backend_app,
+    admin_token,
+    monkeypatch,
+):
+    redis_client = fakeredis.FakeStrictRedis(decode_responses=True)
+    backend_app.redis_velocity_service.redis_client = redis_client
+    monkeypatch.setattr(
+        backend_app,
+        "tenant_api_keys",
+        {"tenant-key-a": "tenant-a", "test-api-key": "default"},
+    )
+    payload = {
+        "transaction_id": "txn-admin-scope-tenant-a",
+        "operation_type": "P2P",
+        "sender_id": "sender-a",
+        "receiver_id": "receiver-a",
+        "agent_id": None,
+        "amount": 1000.0,
+        "balance_before": 5000.0,
+        "sim_age_hours": 100,
+        "device_id": "device-a",
+        "account_profile": "PARTICULIER",
+        "is_new_beneficiary": False,
+        "currency": "XOF",
+    }
+
+    created = backend_app.app.test_client().post(
+        "/v2/predict",
+        headers={"x-api-key": "tenant-key-a"},
+        json=payload,
+    )
+    assert created.status_code == 200
+
+    listing = backend_app.app.test_client().get(
+        "/v2/transactions?per_page=100",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert listing.status_code == 200
+    transaction_ids = [
+        item["transaction_id"]
+        for item in listing.get_json()["transactions"]
+    ]
+    assert "txn-admin-scope-tenant-a" not in transaction_ids

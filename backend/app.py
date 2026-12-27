@@ -389,6 +389,28 @@ def audit_event(action, tenant_id=None, actor_id=None,
     db.session.commit()
 
 
+def _user_tenant_slug(user_claims):
+    tenant_id = user_claims.get("tenant_id")
+    if tenant_id is None:
+        return "default"
+    try:
+        tenant = db.session.get(Tenant, int(tenant_id))
+    except (TypeError, ValueError):
+        return "default"
+    return tenant.slug if tenant else "default"
+
+
+def _user_tenant_id(user_claims):
+    tenant_id = user_claims.get("tenant_id")
+    if tenant_id is not None:
+        try:
+            return int(tenant_id)
+        except (TypeError, ValueError):
+            pass
+    tenant = Tenant.query.filter_by(slug="default").first()
+    return tenant.id if tenant else None
+
+
 _api_key_tenant_cache = {}
 
 
@@ -453,8 +475,10 @@ def review_v2_transaction(transaction_id):
             }
         ), 400
 
+    tenant_slug = _user_tenant_slug(request.user)
     evaluation = FraudEvaluationV2.query.filter_by(
-        transaction_id=transaction_id
+        tenant_id=tenant_slug,
+        transaction_id=transaction_id,
     ).first()
     if evaluation is None:
         return jsonify({"error": "Transaction not found"}), 404
@@ -480,7 +504,9 @@ def review_v2_transaction(transaction_id):
 @require_token
 @require_admin
 def review_queue():
+    tenant_slug = _user_tenant_slug(request.user)
     evaluations = FraudEvaluationV2.query.filter_by(
+        tenant_id=tenant_slug,
         decision="REVIEW",
         analyst_verdict=None,
     ).order_by(FraudEvaluationV2.created_at.desc()).all()
@@ -515,7 +541,9 @@ def v2_transactions():
     page = max(1, page)
     per_page = min(max(1, per_page), 100)
 
-    query = FraudEvaluationV2.query
+    query = FraudEvaluationV2.query.filter_by(
+        tenant_id=_user_tenant_slug(request.user)
+    )
     if decision:
         query = query.filter_by(decision=decision)
     if risk_level:
@@ -568,9 +596,10 @@ def v2_transactions():
 @require_token
 @require_admin
 def v2_metrics():
-    total = FraudEvaluationV2.query.count()
+    tenant_filter = {"tenant_id": _user_tenant_slug(request.user)}
+    total = FraudEvaluationV2.query.filter_by(**tenant_filter).count()
     decisions = dict(
-        FraudEvaluationV2.query.with_entities(
+        FraudEvaluationV2.query.filter_by(**tenant_filter).with_entities(
             FraudEvaluationV2.decision,
             db.func.count(FraudEvaluationV2.id),
         )
@@ -578,7 +607,7 @@ def v2_metrics():
         .all()
     )
     risk_levels = dict(
-        FraudEvaluationV2.query.with_entities(
+        FraudEvaluationV2.query.filter_by(**tenant_filter).with_entities(
             FraudEvaluationV2.risk_level,
             db.func.count(FraudEvaluationV2.id),
         )
@@ -586,7 +615,7 @@ def v2_metrics():
         .all()
     )
     verdicts = dict(
-        FraudEvaluationV2.query.with_entities(
+        FraudEvaluationV2.query.filter_by(**tenant_filter).with_entities(
             FraudEvaluationV2.analyst_verdict,
             db.func.count(FraudEvaluationV2.id),
         )
@@ -608,7 +637,9 @@ def v2_metrics():
 @require_token
 @require_admin
 def v2_transactions_export():
-    evaluations = FraudEvaluationV2.query.order_by(
+    evaluations = FraudEvaluationV2.query.filter_by(
+        tenant_id=_user_tenant_slug(request.user)
+    ).order_by(
         FraudEvaluationV2.created_at.desc()
     ).all()
 
@@ -676,9 +707,11 @@ def v2_audit_logs():
     page = max(1, page)
     per_page = min(max(1, per_page), 200)
 
-    total = AuditLog.query.count()
+    tenant_id = _user_tenant_id(request.user)
+    query = AuditLog.query.filter_by(tenant_id=tenant_id)
+    total = query.count()
     entries = (
-        AuditLog.query.order_by(AuditLog.created_at.desc())
+        query.order_by(AuditLog.created_at.desc())
         .paginate(page=page, per_page=per_page, error_out=False)
         .items
     )
@@ -710,7 +743,10 @@ def v2_audit_logs():
 @require_token
 @require_admin
 def v2_users():
-    users = User.query.order_by(User.email.asc()).all()
+    tenant_id = _user_tenant_id(request.user)
+    users = User.query.filter_by(tenant_id=tenant_id).order_by(
+        User.email.asc()
+    ).all()
     return jsonify(
         [
             {
@@ -740,17 +776,6 @@ predict_v2_service = PredictV2Service(
     db,
     FraudEvaluationV2,
 )
-
-
-def _user_tenant_slug(user_claims):
-    tenant_id = user_claims.get("tenant_id")
-    if tenant_id is None:
-        return "default"
-    try:
-        tenant = db.session.get(Tenant, int(tenant_id))
-    except (TypeError, ValueError):
-        return "default"
-    return tenant.slug if tenant else "default"
 
 
 @app.route('/v2/cockpit/predict', methods=['POST'])

@@ -52,6 +52,7 @@ Depuis la racine :
 
 - [OpenAPI](docs/openapi.json)
 - [Collection Postman](docs/postman_collection.json)
+- [Onboarding pilote](docs/PILOT_ONBOARDING.md)
 - [Guide Shadow Mode](docs/SHADOW_MODE_GUIDE.md)
 - [Performance](docs/PERFORMANCE.md)
 
