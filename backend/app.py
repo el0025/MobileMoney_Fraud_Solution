@@ -58,6 +58,14 @@ def require_token(f):
             if decoded.get("type") != "access":
                 return jsonify({"error": "Token invalide"}), 401
 
+            if decoded.get("must_change_password") and request.endpoint not in {
+                "change_password",
+                "logout",
+            }:
+                return jsonify(
+                    {"error": "Changement de mot de passe requis"}
+                ), 403
+
             request.user = decoded
 
         except jwt.ExpiredSignatureError:
@@ -91,6 +99,68 @@ def _pseudonymize_email(email):
     if not email:
         return "unknown"
     return hashlib.sha256(email.encode("utf-8")).hexdigest()[:12]
+
+
+def _password_strength_error(password):
+    if not isinstance(password, str) or len(password) < 12:
+        return "Le mot de passe doit contenir au moins 12 caractères"
+    checks = (
+        (any(char.isupper() for char in password), "une majuscule"),
+        (any(char.islower() for char in password), "une minuscule"),
+        (any(char.isdigit() for char in password), "un chiffre"),
+        (any(not char.isalnum() for char in password), "un caractère spécial"),
+    )
+    missing = [label for ok, label in checks if not ok]
+    if missing:
+        return "Le mot de passe doit contenir " + ", ".join(missing)
+    return None
+
+
+def _build_user_tokens(user_record):
+    now = datetime.datetime.now(datetime.UTC)
+    common = {
+        "sub": str(user_record.id),
+        "email": user_record.email,
+        "role": user_record.role,
+        "tenant_id": user_record.tenant_id,
+        "must_change_password": bool(
+            getattr(user_record, "must_change_password", False)
+        ),
+    }
+    access_token = jwt.encode(
+        {
+            **common,
+            "type": "access",
+            "jti": str(uuid.uuid4()),
+            "exp": now + datetime.timedelta(minutes=15),
+        },
+        JWT_SECRET,
+        algorithm="HS256",
+    )
+    refresh_token = jwt.encode(
+        {
+            **common,
+            "type": "refresh",
+            "jti": str(uuid.uuid4()),
+            "exp": now + datetime.timedelta(days=7),
+        },
+        JWT_SECRET,
+        algorithm="HS256",
+    )
+    return access_token, refresh_token
+
+
+def _set_refresh_cookie(response, refresh_token):
+    response.set_cookie(
+        "refresh_token",
+        refresh_token,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="Lax",
+        max_age=7 * 24 * 3600,
+        path="/",
+    )
+    return response
 
 
 def is_token_blacklisted(token):
@@ -288,6 +358,11 @@ class User(db.Model):
     )
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    must_change_password = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+    )
     role = db.Column(db.String(32), nullable=False, default="user")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(
@@ -894,45 +969,103 @@ def login():
             user_record.last_login_at = now
             db.session.commit()
 
-            access_token = jwt.encode({
-                "type": "access",
-                "sub": str(user_record.id),
-                "email": email,
-                "role": role,
-                "tenant_id": user_record.tenant_id,
-                "jti": str(uuid.uuid4()),
-                "exp": now + datetime.timedelta(minutes=15)
-            }, JWT_SECRET, algorithm="HS256")
-
-            refresh_token = jwt.encode({
-                "type": "refresh",
-                "sub": str(user_record.id),
-                "email": email,
-                "role": role,
-                "tenant_id": user_record.tenant_id,
-                "jti": str(uuid.uuid4()),
-                "exp": now + datetime.timedelta(days=7)
-            }, JWT_SECRET, algorithm="HS256")
+            access_token, refresh_token = _build_user_tokens(user_record)
+            must_change_password = bool(user_record.must_change_password)
 
             response = jsonify({
                 "message": "Login réussi",
                 "access_token": access_token,
-                "user": {"email": email, "role": role},
+                "must_change_password": must_change_password,
+                "user": {
+                    "email": email,
+                    "role": role,
+                    "must_change_password": must_change_password,
+                },
             })
-            response.set_cookie(
-                "refresh_token",
-                refresh_token,
-                httponly=True,
-                secure=COOKIE_SECURE,
-                samesite="Lax",
-                max_age=7 * 24 * 3600,
-                path="/",
-            )
+            response = _set_refresh_cookie(response, refresh_token)
             return response, 200
 
     logging.warning("[LOGIN FAILED] user=%s", _pseudonymize_email(email))
 
     return jsonify({"error": "Email ou mot de passe incorrect"}), 401
+
+@app.route('/v2/auth/change-password', methods=['POST'])
+@require_token
+def change_password():
+    data = request.get_json(silent=True) or {}
+    current_password = data.get("current_password")
+    new_password = data.get("new_password")
+
+    if not current_password or not new_password:
+        return jsonify(
+            {"error": "current_password et new_password requis"}
+        ), 400
+
+    strength_error = _password_strength_error(new_password)
+    if strength_error:
+        return jsonify({"error": strength_error}), 400
+
+    if current_password == new_password:
+        return jsonify(
+            {"error": "Le nouveau mot de passe doit être différent"}
+        ), 400
+
+    user_record = None
+    if request.user.get("sub"):
+        try:
+            user_record = db.session.get(User, int(request.user["sub"]))
+        except (TypeError, ValueError):
+            user_record = None
+    if user_record is None:
+        user_record = User.query.filter_by(
+            email=request.user.get("email")
+        ).first()
+
+    if user_record is None or not user_record.is_active:
+        return jsonify({"error": "Utilisateur introuvable"}), 404
+
+    if not bcrypt.checkpw(
+        current_password.encode("utf-8"),
+        user_record.password_hash.encode("utf-8"),
+    ):
+        return jsonify({"error": "Mot de passe actuel incorrect"}), 401
+
+    user_record.password_hash = bcrypt.hashpw(
+        new_password.encode("utf-8"),
+        bcrypt.gensalt(),
+    ).decode("utf-8")
+    user_record.must_change_password = False
+    db.session.commit()
+
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        old_token = auth_header.split(" ", 1)[1].strip()
+        if old_token:
+            blacklist_token(old_token, reason="password_change")
+    old_refresh = request.cookies.get("refresh_token")
+    if old_refresh:
+        blacklist_token(old_refresh, reason="password_change")
+
+    access_token, refresh_token = _build_user_tokens(user_record)
+    response = jsonify(
+        {
+            "message": "Mot de passe modifié",
+            "access_token": access_token,
+            "must_change_password": False,
+            "user": {
+                "email": user_record.email,
+                "role": user_record.role,
+                "must_change_password": False,
+            },
+        }
+    )
+    response = _set_refresh_cookie(response, refresh_token)
+    logging.info(
+        "[SECURITY] Password changed for user_id=%s",
+        user_record.id,
+    )
+    return response, 200
+
 
 @app.route('/logout', methods=['POST'])
 @require_token
@@ -980,50 +1113,63 @@ def refresh():
 
         if decoded.get("type") != "refresh":
             return jsonify({"error": "Token invalide"}), 401
-        now = datetime.datetime.now(datetime.UTC)
-        access_claims = {
-            "type": "access",
-            "email": decoded["email"],
-            "role": decoded.get("role", "user"),
-            "tenant_id": decoded.get("tenant_id"),
-            "jti": str(uuid.uuid4()),
-            "exp": now + datetime.timedelta(minutes=15)
-        }
-        if decoded.get("sub"):
-            access_claims["sub"] = decoded["sub"]
-        new_access = jwt.encode(
-            access_claims,
-            JWT_SECRET,
-            algorithm="HS256",
-        )
 
-        refresh_claims = {
-            "type": "refresh",
-            "email": decoded["email"],
-            "role": decoded.get("role", "user"),
-            "tenant_id": decoded.get("tenant_id"),
-            "jti": str(uuid.uuid4()),
-            "exp": now + datetime.timedelta(days=7)
-        }
+        user_record = None
         if decoded.get("sub"):
-            refresh_claims["sub"] = decoded["sub"]
-        new_refresh = jwt.encode(
-            refresh_claims,
-            JWT_SECRET,
-            algorithm="HS256",
-        )
+            try:
+                user_record = db.session.get(User, int(decoded["sub"]))
+            except (TypeError, ValueError):
+                user_record = None
+        if user_record is None:
+            user_record = User.query.filter_by(
+                email=decoded.get("email")
+            ).first()
+
+        if user_record is not None and user_record.is_active:
+            new_access, new_refresh = _build_user_tokens(user_record)
+            must_change_password = bool(user_record.must_change_password)
+        else:
+            now = datetime.datetime.now(datetime.UTC)
+            common = {
+                "email": decoded["email"],
+                "role": decoded.get("role", "user"),
+                "tenant_id": decoded.get("tenant_id"),
+                "must_change_password": bool(
+                    decoded.get("must_change_password", False)
+                ),
+            }
+            if decoded.get("sub"):
+                common["sub"] = decoded["sub"]
+            new_access = jwt.encode(
+                {
+                    **common,
+                    "type": "access",
+                    "jti": str(uuid.uuid4()),
+                    "exp": now + datetime.timedelta(minutes=15),
+                },
+                JWT_SECRET,
+                algorithm="HS256",
+            )
+            new_refresh = jwt.encode(
+                {
+                    **common,
+                    "type": "refresh",
+                    "jti": str(uuid.uuid4()),
+                    "exp": now + datetime.timedelta(days=7),
+                },
+                JWT_SECRET,
+                algorithm="HS256",
+            )
+            must_change_password = common["must_change_password"]
 
         blacklist_token(token)
-        response = jsonify({"access_token": new_access})
-        response.set_cookie(
-            "refresh_token",
-            new_refresh,
-            httponly=True,
-            secure=COOKIE_SECURE,
-            samesite="Lax",
-            max_age=7 * 24 * 3600,
-            path="/",
+        response = jsonify(
+            {
+                "access_token": new_access,
+                "must_change_password": must_change_password,
+            }
         )
+        response = _set_refresh_cookie(response, new_refresh)
         return response, 200
 
     except jwt.ExpiredSignatureError:

@@ -41,6 +41,20 @@ Bonnes pratiques :
   redémarrer le backend, basculer le partenaire, puis retirer l'ancienne clé.
 - Vérifier que `.env` reste ignoré par Git.
 
+### Comptes utilisateurs et mots de passe
+
+- Les mots de passe sont hachés avec bcrypt dans PostgreSQL.
+- Politique minimale : 12 caractères, une majuscule, une minuscule, un chiffre
+  et un caractère spécial.
+- Le script de provisionnement saisit les mots de passe de façon masquée
+  (`getpass`) et n'accepte pas de mot de passe en argument de ligne de commande.
+- Option `--temporary` : le compte doit changer son mot de passe à la première
+  connexion (`must_change_password`).
+- Endpoint de changement : `POST /v2/auth/change-password` avec
+  `current_password` et `new_password` (JWT utilisateur requis).
+- Ne jamais transmettre de mot de passe en clair par chat, e-mail ou ticket.
+  Utiliser un gestionnaire de mots de passe ou un coffre-fort.
+
 ## 4. Contrat API (résumé)
 
 Endpoint principal : `POST /predict` (alias `POST /v2/predict`).
@@ -93,6 +107,8 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 
 - [ ] Stack déployée et `GET /system/health` renvoie `OK`.
 - [ ] Clé API du tenant créée et testée (`401` sans clé, `200` avec clé).
+- [ ] Comptes admin/user créés avec mots de passe temporaires et changement
+  obligatoire à la première connexion.
 - [ ] Smoke test Postman exécuté (`docs/postman_collection.json`).
 - [ ] URL en HTTPS avec certificat valide.
 - [ ] Clé stockée dans un coffre-fort côté partenaire.

@@ -30,12 +30,16 @@ Prérequis : Docker Desktop.
    puis `http://localhost/system/health`
 4. Ouvrir l'application : `http://localhost`
 5. Créer ou réinitialiser les comptes locaux si nécessaire :
-   `docker compose exec -T backend python scripts/seed_local_users.py "<mot-de-passe-fort>"`
+   `docker compose exec -it backend python scripts/seed_local_users.py --temporary`
+   Les mots de passe sont saisis de façon masquée. `--temporary` impose leur
+   changement à la première connexion. En environnement non interactif,
+   utiliser `SEED_ADMIN_PASSWORD` et `SEED_USER_PASSWORD`.
 
 ## Endpoints principaux
 
 - `POST /predict` et `POST /v2/predict` : évaluation B2B (`X-API-Key`).
 - `POST /v2/cockpit/predict` : évaluation depuis le cockpit (JWT utilisateur).
+- `POST /v2/auth/change-password` : changement de mot de passe (JWT utilisateur).
 - `PATCH /v2/transactions/<transaction_id>/review` : qualification analyste
   (admin).
 - `GET /v2/transactions/review-queue` : file de revue manuelle (admin).
@@ -59,6 +63,8 @@ Depuis la racine :
 ## Sécurité
 
 - Mots de passe hachés avec bcrypt.
+- Changement de mot de passe obligatoire à la première connexion
+  (`must_change_password`).
 - JWT d'accès courts et refresh en cookie HttpOnly.
 - Clés API partenaires isolées par tenant, absentes du frontend.
 - Secrets lus depuis `.env`, fichier ignoré par Git.

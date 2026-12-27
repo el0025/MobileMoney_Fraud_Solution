@@ -56,6 +56,11 @@ export function getCurrentRole() {
   return currentRole || decodeJwtPayload(accessToken)?.role || null;
 }
 
+export function getMustChangePassword() {
+  const payload = decodeJwtPayload(accessToken);
+  return Boolean(payload?.must_change_password);
+}
+
 export function isAuthenticated() {
   const payload = decodeJwtPayload(accessToken);
   return Boolean(payload?.exp) && payload.exp * 1000 > Date.now();
@@ -71,11 +76,18 @@ export function saveAuthSession(session) {
   accessToken = token;
   currentUser = session.email || payload.email || session.user?.email || null;
   currentRole = session.role || payload.role || session.user?.role || null;
+  const mustChangePassword = Boolean(
+    session.mustChangePassword ??
+      session.must_change_password ??
+      session.user?.must_change_password ??
+      payload.must_change_password
+  );
 
   return {
     accessToken: token,
     email: currentUser,
     role: currentRole,
+    mustChangePassword,
   };
 }
 
@@ -114,6 +126,7 @@ const authService = {
   getAccessToken,
   getCurrentUser,
   getCurrentRole,
+  getMustChangePassword,
   isAuthenticated,
   saveAuthSession,
   clearAuthSession,

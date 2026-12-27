@@ -1,21 +1,30 @@
 // frontend/src/App.js
 import React, { useState, useEffect } from "react";
-import { Routes, Route, useNavigate, Navigate } from "react-router-dom";
+import {
+  Routes,
+  Route,
+  useNavigate,
+  Navigate,
+  useLocation,
+} from "react-router-dom";
 import LoginPage from "./LoginPage";
 import AdminPage from "./AdminPage";
 import MetricsPage from "./MetricsPage";
 import HomePage from "./HomePage";
 import UserDashboard from "./UserDashboard";
+import ChangePasswordPage from "./ChangePasswordPage";
 import authService from "./authService";
 import apiClient from "./apiClient";
 
 function App() {
   const [, setUser] = useState(null);
   const [role, setRole] = useState(null);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [error, setError] = useState("");
   const [sessionChecking, setSessionChecking] = useState(true);
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Check whether a valid session already exists, or renew it once if possible.
   useEffect(() => {
@@ -28,6 +37,13 @@ function App() {
 
       setUser(session.email || authService.getCurrentUser());
       setRole(session.role || authService.getCurrentRole());
+      setMustChangePassword(
+        Boolean(
+          session.mustChangePassword ??
+            session.must_change_password ??
+            authService.getMustChangePassword()
+        )
+      );
     };
 
     const initializeSession = async () => {
@@ -44,12 +60,14 @@ function App() {
           if (isMounted) {
             setUser(null);
             setRole(null);
+            setMustChangePassword(false);
           }
         }
       } catch (sessionError) {
         if (isMounted) {
           setUser(null);
           setRole(null);
+        setMustChangePassword(false);
         }
       } finally {
         if (isMounted) {
@@ -71,12 +89,18 @@ function App() {
       const session = await authService.login(email, password);
       const nextUser = session.email || authService.getCurrentUser();
       const nextRole = session.role || authService.getCurrentRole();
+      const nextMustChangePassword = Boolean(
+        session.mustChangePassword ?? session.must_change_password
+      );
 
       setUser(nextUser);
       setRole(nextRole);
+      setMustChangePassword(nextMustChangePassword);
       setError("");
 
-      if (nextRole === "admin") {
+      if (nextMustChangePassword) {
+        navigate("/change-password");
+      } else if (nextRole === "admin") {
         navigate("/admin");
       } else {
         navigate("/dashboard");
@@ -99,6 +123,7 @@ function App() {
     } finally {
       setUser(null);
       setRole(null);
+      setMustChangePassword(false);
       navigate("/");
     }
   };
@@ -134,6 +159,15 @@ function App() {
     return "/login";
   };
 
+  const handlePasswordChanged = (session = {}) => {
+    const nextUser = session.email || authService.getCurrentUser();
+    const nextRole = session.role || authService.getCurrentRole();
+    setUser(nextUser);
+    setRole(nextRole);
+    setMustChangePassword(false);
+    navigate(getDefaultRoute(nextRole));
+  };
+
   const PublicRoute = ({ children }) => {
     if (sessionChecking) {
       return null;
@@ -144,6 +178,10 @@ function App() {
     }
 
     const currentRole = role || authService.getCurrentRole();
+
+    if (mustChangePassword || authService.getMustChangePassword()) {
+      return <Navigate to="/change-password" replace />;
+    }
 
     if (currentRole === "admin" || currentRole === "user") {
       return <Navigate to={getDefaultRoute(currentRole)} replace />;
@@ -162,6 +200,13 @@ function App() {
     }
 
     const currentRole = role || authService.getCurrentRole();
+
+    if (
+      (mustChangePassword || authService.getMustChangePassword()) &&
+      location.pathname !== "/change-password"
+    ) {
+      return <Navigate to="/change-password" replace />;
+    }
 
     if (!allowedRoles.includes(currentRole)) {
       return <Navigate to={getDefaultRoute(currentRole)} replace />;
@@ -186,6 +231,16 @@ function App() {
           <PublicRoute>
             <LoginPage onLogin={handleLogin} error={error} />
           </PublicRoute>
+        }
+      />
+
+      {/* Changement de mot de passe obligatoire ou volontaire */}
+      <Route
+        path="/change-password"
+        element={
+          <ProtectedRoute allowedRoles={["admin", "user"]}>
+            <ChangePasswordPage onPasswordChanged={handlePasswordChanged} />
+          </ProtectedRoute>
         }
       />
 
