@@ -95,6 +95,27 @@ Bonnes pratiques :
 - Audit : `GET /v2/audit-logs` accepte `action`, `resource_type`, `actor_id`,
   `date_from`, `date_to`, `page` et `per_page`. L'export CSV reprend les
   mêmes filtres via `GET /v2/audit-logs/export`.
+- Qualité du pilote : `GET /v2/pilot/quality` calcule Recall, précision,
+  taux de faux positifs et matrice de confusion sur les transactions
+  qualifiées du tenant. Un avertissement est renvoyé lorsque l'échantillon
+  est inférieur à 30 qualifications.
+- Import des résultats : `backend/scripts/import_pilot_labels.py` importe un
+  CSV `transaction_id,analyst_verdict` en dry-run par défaut. Utiliser
+  `--apply` après revue du rapport pour enregistrer les labels et les événements
+  d'audit.
+
+Exemple dans Docker :
+
+```powershell
+docker compose cp .\labels-pilote.csv backend:/tmp/labels-pilote.csv
+docker compose exec backend python scripts/import_pilot_labels.py `
+  --tenant partenaire-a `
+  --csv /tmp/labels-pilote.csv
+docker compose exec backend python scripts/import_pilot_labels.py `
+  --tenant partenaire-a `
+  --csv /tmp/labels-pilote.csv `
+  --apply
+```
 - Ne jamais transmettre de mot de passe en clair par chat, e-mail ou ticket.
   Utiliser un gestionnaire de mots de passe ou un coffre-fort.
 
@@ -157,6 +178,8 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 - [ ] MFA activée sur les comptes administrateurs ; SSO OIDC testé si activé.
 - [ ] Documentation interactive `GET /docs/` accessible en HTTPS.
 - [ ] Journal d'audit vérifié et export CSV testé.
+- [ ] Métriques `GET /v2/pilot/quality` vérifiées après qualification d'un
+  échantillon de transactions.
 - [ ] Sauvegarde créée, empreinte vérifiée et restauration de contrôle testée.
 - [ ] Politique de rétention revue et planificateur configuré.
 - [ ] Journaux JSON collectés et alertes `/system/health` / `5xx` configurées.
@@ -207,4 +230,5 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 - Contact technique : `<à compléter>`
 - Canal d'escalade : `<à compléter>`
 - Documentation : `docs/openapi.json`, `docs/postman_collection.json`,
-  `docs/SHADOW_MODE_GUIDE.md`, `docs/PRODUCTION_RUNBOOK.md`.
+  `docs/SHADOW_MODE_GUIDE.md`, `docs/PRODUCTION_RUNBOOK.md`,
+  `docs/PILOT_OFFER.md`, `docs/PILOT_REPORT_TEMPLATE.md`.

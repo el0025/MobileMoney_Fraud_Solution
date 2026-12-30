@@ -76,6 +76,8 @@ La procédure complète est disponible dans
 - `PATCH /v2/transactions/<transaction_id>/review` : qualification analyste
   (admin).
 - `GET /v2/transactions/review-queue` : file de revue manuelle (admin).
+- `GET /v2/pilot/quality` : Recall, précision, faux positifs et matrice de
+  confusion du pilote (admin).
 - `GET /system/health` : supervision API, PostgreSQL et Redis.
 - `GET /openapi.json` : spécification OpenAPI 3.0.3.
 - `GET /docs/` : documentation interactive Swagger UI.
@@ -91,6 +93,10 @@ La procédure complète est disponible dans
 - `scripts/restore_postgres.py` : vérification et restauration vers une base
   de contrôle.
 - `backend/scripts/benchmark_predict.py` : benchmark in-process ou HTTPS.
+- `backend/scripts/seed_demo_transactions.py` : données synthétiques d'un
+  tenant de démonstration isolé.
+- `backend/scripts/import_pilot_labels.py` : import contrôlé des fraudes
+  confirmées et faux positifs fournis par le partenaire.
 
 ## Tests
 
@@ -108,6 +114,10 @@ Depuis la racine :
 - [Performance](docs/PERFORMANCE.md)
 - [Secrets et HTTPS](docs/SECRETS.md)
 - [Runbook production](docs/PRODUCTION_RUNBOOK.md)
+- [Offre de pilote](docs/PILOT_OFFER.md)
+- [Scénario de démonstration](docs/DEMO_SCRIPT.md)
+- [Synthèse sécurité](docs/SECURITY_SUMMARY.md)
+- [Modèle de rapport de pilote](docs/PILOT_REPORT_TEMPLATE.md)
 
 ## Sécurité
 

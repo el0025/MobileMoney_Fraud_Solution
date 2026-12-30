@@ -23,6 +23,7 @@ from flask import Flask, request, jsonify, send_file, session, redirect
 from api_v2 import create_predict_v2_blueprint
 from services.redis_velocity import RedisVelocityService
 from services.predict_evaluation import PredictV2Service
+from services.pilot_quality import compute_pilot_quality
 import bcrypt
 from dotenv import load_dotenv
 load_dotenv()
@@ -947,6 +948,24 @@ def v2_metrics():
             "risk_levels": risk_levels,
             "analyst_verdicts": verdicts,
         }
+    ), 200
+
+
+@app.route('/v2/pilot/quality', methods=['GET'])
+@require_token
+@require_admin
+def v2_pilot_quality():
+    tenant_slug = _user_tenant_slug(request.user)
+    rows = (
+        FraudEvaluationV2.query.filter_by(tenant_id=tenant_slug)
+        .with_entities(
+            FraudEvaluationV2.decision,
+            FraudEvaluationV2.analyst_verdict,
+        )
+        .all()
+    )
+    return jsonify(
+        compute_pilot_quality(rows, tenant_id=tenant_slug)
     ), 200
 
 

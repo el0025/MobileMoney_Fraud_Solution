@@ -36,6 +36,7 @@ const ACTIONS = [
   "api_key.created",
   "api_key.revoked",
   "transaction.reviewed",
+  "transaction.label_imported",
 ];
 
 const RESOURCE_TYPES = ["user", "api_key", "transaction"];

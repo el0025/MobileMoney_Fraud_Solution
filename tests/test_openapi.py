@@ -17,6 +17,7 @@ def test_openapi_endpoint_is_valid(backend_app):
         "/v2/audit-logs",
         "/v2/audit-logs/export",
         "/v2/api-keys",
+        "/v2/pilot/quality",
         "/v2/auth/mfa/setup",
         "/auth/oidc/login",
         "/system/health",

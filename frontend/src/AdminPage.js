@@ -92,6 +92,9 @@ function AdminPage({ onLogout }) {
             >
               Changer mon mot de passe
             </Button>
+            <Button variant="outlined" onClick={() => navigate("/metrics")}>
+              Qualité du pilote
+            </Button>
             <Button variant="contained" onClick={handleDownloadReport}>
               Exporter CSV
             </Button>

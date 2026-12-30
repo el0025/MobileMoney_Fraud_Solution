@@ -792,6 +792,39 @@
         }
       }
     },
+    "/v2/pilot/quality": {
+      "get": {
+        "tags": [
+          "Exploitation interne"
+        ],
+        "summary": "Mesurer Recall, précision et faux positifs du pilote",
+        "description": "Calcule la matrice de confusion à partir des transactions qualifiées par un analyste ou importées depuis le partenaire. Une prédiction positive correspond à REVIEW ou DECLINE.",
+        "operationId": "pilotQuality",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Indicateurs qualité du tenant courant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PilotQualityResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "403": {
+            "description": "Rôle administrateur requis"
+          }
+        }
+      }
+    },
     "/v2/audit-logs": {
       "get": {
         "tags": [
@@ -2125,6 +2158,133 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/AuditPagination"
+          }
+        }
+      },
+      "PilotQualityResponse": {
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "total_evaluated",
+          "labeled",
+          "unlabeled",
+          "labeled_coverage",
+          "labels",
+          "decisions",
+          "confusion_matrix",
+          "metrics",
+          "sample"
+        ],
+        "properties": {
+          "tenant_id": {
+            "type": "string"
+          },
+          "total_evaluated": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "labeled": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unlabeled": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "labeled_coverage": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "labels": {
+            "type": "object",
+            "properties": {
+              "confirmed_fraud": {
+                "type": "integer"
+              },
+              "false_positive": {
+                "type": "integer"
+              }
+            }
+          },
+          "decisions": {
+            "type": "object",
+            "properties": {
+              "APPROVE": {
+                "type": "integer"
+              },
+              "REVIEW": {
+                "type": "integer"
+              },
+              "DECLINE": {
+                "type": "integer"
+              }
+            }
+          },
+          "positive_decisions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confusion_matrix": {
+            "type": "object",
+            "required": [
+              "true_positive",
+              "false_negative",
+              "false_positive",
+              "true_negative"
+            ],
+            "properties": {
+              "true_positive": {
+                "type": "integer"
+              },
+              "false_negative": {
+                "type": "integer"
+              },
+              "false_positive": {
+                "type": "integer"
+              },
+              "true_negative": {
+                "type": "integer"
+              }
+            }
+          },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "recall": {
+                "type": "number",
+                "nullable": true
+              },
+              "precision": {
+                "type": "number",
+                "nullable": true
+              },
+              "false_positive_rate": {
+                "type": "number",
+                "nullable": true
+              },
+              "specificity": {
+                "type": "number",
+                "nullable": true
+              }
+            }
+          },
+          "sample": {
+            "type": "object",
+            "properties": {
+              "sufficient": {
+                "type": "boolean"
+              },
+              "minimum_recommended": {
+                "type": "integer"
+              },
+              "warning": {
+                "type": "string",
+                "nullable": true
+              }
+            }
           }
         }
       },

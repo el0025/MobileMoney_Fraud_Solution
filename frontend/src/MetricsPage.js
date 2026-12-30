@@ -12,6 +12,7 @@ import {
   Typography,
 } from "@mui/material";
 import apiClient from "./apiClient";
+import PilotQualityPanel from "./PilotQualityPanel";
 
 function MetricsPage() {
   const navigate = useNavigate();
@@ -58,6 +59,10 @@ function MetricsPage() {
           <Button variant="outlined" onClick={() => navigate("/admin")}>
             Retour à l’administration
           </Button>
+        </Stack>
+
+        <Stack sx={{ mb: 2 }}>
+          <PilotQualityPanel />
         </Stack>
 
         <Grid container spacing={2}>
