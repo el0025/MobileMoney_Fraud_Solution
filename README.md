@@ -35,6 +35,23 @@ Prérequis : Docker Desktop.
    changement à la première connexion. En environnement non interactif,
    utiliser `SEED_ADMIN_PASSWORD` et `SEED_USER_PASSWORD`.
 
+## Déploiement de production
+
+Le déploiement de production utilise un fichier Compose séparé, des secrets
+montés en lecture seule, un compte non-root pour le backend et des
+certificats TLS fournis par l'exploitant :
+
+```powershell
+Copy-Item .env.production.example .env.production
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+Ne jamais démarrer la production avec `docker-compose.yml` seul ou avec les
+valeurs d'exemple.
+
+La procédure complète est disponible dans
+[docs/PRODUCTION_RUNBOOK.md](docs/PRODUCTION_RUNBOOK.md).
+
 ## Endpoints principaux
 
 - `POST /predict` et `POST /v2/predict` : évaluation B2B (`X-API-Key`).
@@ -63,6 +80,18 @@ Prérequis : Docker Desktop.
 - `GET /openapi.json` : spécification OpenAPI 3.0.3.
 - `GET /docs/` : documentation interactive Swagger UI.
 
+## Exploitation
+
+- `backend/scripts/provision_tenant.py` : création sécurisée d'un tenant et de
+  son premier administrateur.
+- `backend/scripts/purge_expired_data.py` : simulation ou application de la
+  politique de rétention.
+- `scripts/backup_postgres.py` : sauvegarde PostgreSQL compressée avec
+  empreinte SHA-256.
+- `scripts/restore_postgres.py` : vérification et restauration vers une base
+  de contrôle.
+- `backend/scripts/benchmark_predict.py` : benchmark in-process ou HTTPS.
+
 ## Tests
 
 Depuis la racine :
@@ -78,6 +107,7 @@ Depuis la racine :
 - [Guide Shadow Mode](docs/SHADOW_MODE_GUIDE.md)
 - [Performance](docs/PERFORMANCE.md)
 - [Secrets et HTTPS](docs/SECRETS.md)
+- [Runbook production](docs/PRODUCTION_RUNBOOK.md)
 
 ## Sécurité
 

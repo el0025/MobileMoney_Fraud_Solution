@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import concurrent.futures
 import importlib.util
 import json
+import logging
 import os
+import shutil
+import ssl
 import statistics
 import sys
 import tempfile
@@ -64,6 +68,7 @@ def load_app_in_process():
         sys.path.insert(0, str(BACKEND_DIR))
 
     runtime_dir = Path(tempfile.mkdtemp(prefix="benchmark-runtime-"))
+    atexit.register(shutil.rmtree, runtime_dir, ignore_errors=True)
     transactions_db = runtime_dir / "transactions.db"
 
     os.environ.update(
@@ -88,6 +93,7 @@ def load_app_in_process():
     spec.loader.exec_module(module)
     module.app.config.update(TESTING=True)
     module.limiter.enabled = False
+    logging.getLogger("fraud.access").setLevel(logging.WARNING)
     with module.app.app_context():
         module.db.create_all()
 
@@ -109,7 +115,7 @@ def in_process_call(app_module, payload):
     return response.status_code
 
 
-def http_call(url, api_key, payload):
+def http_call(url, api_key, payload, ssl_context=None):
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -119,9 +125,17 @@ def http_call(url, api_key, payload):
         },
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        response.read()
-        return response.status
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=10,
+            context=ssl_context,
+        ) as response:
+            response.read()
+            return response.status
+    except urllib.error.HTTPError as error:
+        error.read()
+        return error.code
 
 
 def run_benchmark(args):
@@ -135,15 +149,28 @@ def run_benchmark(args):
     if args.mode == "in-process":
         app_module = load_app_in_process()
         callable_fn = lambda payload: in_process_call(app_module, payload)
+        tls_verified = None
     else:
-        if not args.url or not args.api_key:
+        api_key = os.getenv(args.api_key_env)
+        if not args.url or not api_key:
             raise SystemExit(
-                "--url and --api-key are required in http mode"
+                f"--url et la variable {args.api_key_env} sont requis "
+                "en mode http"
+            )
+        ssl_context = None
+        tls_verified = None
+        if args.url.lower().startswith("https://"):
+            tls_verified = not args.insecure
+            ssl_context = (
+                ssl._create_unverified_context()
+                if args.insecure
+                else ssl.create_default_context()
             )
         callable_fn = lambda payload: http_call(
             args.url,
-            args.api_key,
+            api_key,
             payload,
+            ssl_context=ssl_context,
         )
 
     def execute(index):
@@ -181,6 +208,7 @@ def run_benchmark(args):
     success_count = sum(1 for status in statuses if status == 200)
     report = {
         "mode": args.mode,
+        "tls_verified": tls_verified,
         "requests": args.requests,
         "concurrency": args.concurrency,
         "success_count": success_count,
@@ -207,7 +235,16 @@ def main():
         default="in-process",
     )
     parser.add_argument("--url", default=None)
-    parser.add_argument("--api-key", default=None)
+    parser.add_argument(
+        "--api-key-env",
+        default="FRAUD_API_KEY",
+        help="Nom de la variable d'environnement contenant la clé API.",
+    )
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Désactiver la vérification TLS (certificat local uniquement).",
+    )
     parser.add_argument("--requests", type=int, default=500)
     parser.add_argument("--concurrency", type=int, default=10)
     parser.add_argument("--p95-target-ms", type=float, default=80.0)
@@ -215,7 +252,7 @@ def main():
 
     report = run_benchmark(args)
     p95 = report["latency_ms"]["p95"]
-    if p95 <= args.p95_target_ms:
+    if p95 <= args.p95_target_ms and report["success_rate"] == 1.0:
         return 0
     return 1
 

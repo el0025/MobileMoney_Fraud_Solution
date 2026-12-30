@@ -19,6 +19,7 @@ Ce document décrit la procédure d'intégration d'un premier partenaire
 - Supervision : `GET /system/health` (200 healthy, 503 degraded).
 - Contrat public : `GET /openapi.json`, documentation interactive `GET /docs/`
   et `docs/postman_collection.json`.
+- Exploitation : [PRODUCTION_RUNBOOK.md](PRODUCTION_RUNBOOK.md).
 - Un tenant et une clé API dédiés par partenaire.
 
 ## 3. Attribution et gestion des clés API
@@ -53,6 +54,12 @@ Bonnes pratiques :
 
 ### Comptes utilisateurs et mots de passe
 
+- Le premier administrateur d'un partenaire est créé par le script
+  opérateur `backend/scripts/provision_tenant.py`. Ce script crée le tenant,
+  l'administrateur et les événements d'audit dans la même transaction, puis
+  impose le changement de mot de passe à la première connexion.
+- `backend/scripts/seed_local_users.py` est réservé aux comptes locaux de
+  développement et ne doit pas être utilisé pour un partenaire.
 - Les mots de passe sont hachés avec bcrypt dans PostgreSQL.
 - Politique minimale : 12 caractères, une majuscule, une minuscule, un chiffre
   et un caractère spécial.
@@ -150,6 +157,9 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 - [ ] MFA activée sur les comptes administrateurs ; SSO OIDC testé si activé.
 - [ ] Documentation interactive `GET /docs/` accessible en HTTPS.
 - [ ] Journal d'audit vérifié et export CSV testé.
+- [ ] Sauvegarde créée, empreinte vérifiée et restauration de contrôle testée.
+- [ ] Politique de rétention revue et planificateur configuré.
+- [ ] Journaux JSON collectés et alertes `/system/health` / `5xx` configurées.
 - [ ] Smoke test Postman exécuté (`docs/postman_collection.json`).
 - [ ] URL en HTTPS avec certificat valide.
 - [ ] Clé stockée dans un coffre-fort côté partenaire.
@@ -186,6 +196,10 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 - Clés API avec scopes, expiration, révocation et statistiques d'usage.
 - Journal d'audit filtrable, paginé et exportable en CSV.
 - Aucune clé API ni donnée personnelle dans les logs.
+- Journaux JSON corrélés par `X-Request-ID`, sans corps de requête.
+- Politique de rétention configurable et purge en dry-run par défaut.
+- Sauvegardes PostgreSQL vérifiées par empreinte SHA-256 et restauration de
+  contrôle documentée.
 - Secrets uniquement dans `.env` ou un coffre-fort, jamais dans Git.
 
 ## 10. Support
@@ -193,4 +207,4 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 - Contact technique : `<à compléter>`
 - Canal d'escalade : `<à compléter>`
 - Documentation : `docs/openapi.json`, `docs/postman_collection.json`,
-  `docs/SHADOW_MODE_GUIDE.md`.
+  `docs/SHADOW_MODE_GUIDE.md`, `docs/PRODUCTION_RUNBOOK.md`.

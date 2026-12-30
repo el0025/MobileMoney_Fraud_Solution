@@ -72,3 +72,39 @@ FRONTEND_URL=https://api.exemple-client.com
 Avec Vault Agent ou Kubernetes, monter les secrets comme fichiers en lecture
 seule (permissions `0400` ou `0440`) et exposer uniquement les variables
 `*_FILE`. Ne jamais passer de secret en argument de ligne de commande.
+
+## Déploiement Docker de production
+
+Le fichier `docker-compose.prod.yml` sépare les secrets de la configuration
+non sensible :
+
+- `.env.production` contient uniquement les paramètres non secrets et les
+  chemins vers les fichiers ;
+- `secrets/` contient les fichiers montés en lecture seule dans les
+  conteneurs ;
+- `nginx/certs/` reçoit le certificat public et la clé privée TLS fournis par
+  l'exploitant.
+
+Ces trois emplacements sont ignorés par Git.
+
+Fichiers de secrets attendus dans `APP_SECRETS_DIR` :
+
+- `postgres_password` ;
+- `redis_password` ;
+- `database_url` ;
+- `redis_url` ;
+- `jwt_secret` ;
+- `api_key` ;
+- `tenant_api_keys` ;
+- `oidc_client_secret` si le SSO est activé.
+
+Le backend lit ces valeurs via `DATABASE_URL_FILE`, `REDIS_URL_FILE`,
+`JWT_SECRET_FILE`, `API_KEY_FILE`, `TENANT_API_KEYS_FILE` et
+`OIDC_CLIENT_SECRET_FILE`. Redis est lancé avec un mot de passe obligatoire et
+PostgreSQL lit `POSTGRES_PASSWORD_FILE`.
+
+Le conteneur backend s'exécute avec un utilisateur système non privilégié. Les
+ports PostgreSQL et Redis ne sont pas publiés hors du réseau Docker.
+
+La procédure de déploiement, de sauvegarde, de restauration et de rotation est
+détaillée dans [PRODUCTION_RUNBOOK.md](PRODUCTION_RUNBOOK.md).

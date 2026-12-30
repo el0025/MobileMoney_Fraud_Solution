@@ -8,6 +8,30 @@ def _login(client):
     )
 
 
+def test_rate_limit_key_uses_hashed_api_key_not_raw_secret(backend_app):
+    with backend_app.app.test_request_context(
+        "/predict",
+        headers={"x-api-key": "test-api-key"},
+    ):
+        first = backend_app._rate_limit_key()
+    with backend_app.app.test_request_context(
+        "/predict",
+        headers={"x-api-key": "test-api-key"},
+    ):
+        second = backend_app._rate_limit_key()
+
+    assert first == second
+    assert first.startswith("api:")
+    assert "test-api-key" not in first
+
+    with backend_app.app.test_request_context(
+        "/predict",
+        headers={"x-api-key": "unknown-key"},
+    ):
+        unknown = backend_app._rate_limit_key()
+    assert not unknown.startswith("api:")
+
+
 def test_login_sets_http_only_refresh_cookie(client):
     response = _login(client)
     assert response.status_code == 200

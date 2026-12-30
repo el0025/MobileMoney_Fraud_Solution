@@ -31,6 +31,8 @@ import jwt
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_swagger_ui import get_swaggerui_blueprint
+from werkzeug.middleware.proxy_fix import ProxyFix
+from services.observability import configure_logging, register_request_logging
 
 BASE_DIR = str(Path(__file__).resolve().parent)
 
@@ -140,6 +142,22 @@ def _pseudonymize_email(email):
     if not email:
         return "unknown"
     return hashlib.sha256(email.encode("utf-8")).hexdigest()[:12]
+
+
+def _rate_limit_key():
+    api_key = request.headers.get("x-api-key", "").strip()
+    if api_key:
+        metadata = _resolve_api_key(api_key)
+        if metadata and not metadata.get("expired"):
+            return "api:" + hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        token = auth_header.split(" ", 1)[1].strip()
+        if token:
+            return "jwt:" + hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    return get_remote_address()
 
 
 def _password_strength_error(password):
@@ -339,7 +357,7 @@ def require_api_key(f):
 
 # Configuration de l'application
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+configure_logging()
 
 DATABASE_URL = _read_setting("DATABASE_URL")
 if not DATABASE_URL:
@@ -349,6 +367,13 @@ app.secret_key = JWT_SECRET
 app.config["SESSION_COOKIE_SECURE"] = COOKIE_SECURE
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.wsgi_app = ProxyFix(
+    app.wsgi_app,
+    x_for=1,
+    x_proto=1,
+    x_host=1,
+)
+register_request_logging(app)
 app.register_blueprint(
     get_swaggerui_blueprint(
         "/docs",
@@ -361,9 +386,11 @@ redis_velocity_service = RedisVelocityService()
 
 
 limiter = Limiter(
-    get_remote_address,
+    key_func=_rate_limit_key,
     app=app,
-    default_limits=["200 per day", "50 per hour"],
+    default_limits=[
+        _read_setting("RATE_LIMIT_DEFAULT", "1000 per minute")
+    ],
     storage_uri=_read_setting("REDIS_URL") or "memory://"
 )
 
