@@ -5,7 +5,9 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
+  FormControlLabel,
   Stack,
   Table,
   TableBody,
@@ -28,9 +30,22 @@ const FIELD_SX = {
   },
 };
 
+function formatDate(value) {
+  if (!value) {
+    return null;
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString("fr-FR");
+}
+
 function ApiKeysPanel() {
   const [keys, setKeys] = useState([]);
   const [label, setLabel] = useState("");
+  const [expiresInDays, setExpiresInDays] = useState("");
+  const [predictScope, setPredictScope] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdKey, setCreatedKey] = useState(null);
@@ -55,13 +70,22 @@ function ApiKeysPanel() {
     event.preventDefault();
     setError("");
     setCreatedKey(null);
+
+    const payload = {
+      label: label.trim() || "default",
+      scopes: predictScope ? ["predict"] : [],
+    };
+    if (expiresInDays !== "") {
+      payload.expires_in_days = Number(expiresInDays);
+    }
+
     setBusy(true);
     try {
-      const response = await apiClient.post("/v2/api-keys", {
-        label: label.trim() || "default",
-      });
+      const response = await apiClient.post("/v2/api-keys", payload);
       setCreatedKey(response.data);
       setLabel("");
+      setExpiresInDays("");
+      setPredictScope(true);
       await loadKeys();
     } catch (createError) {
       setError(
@@ -103,8 +127,9 @@ function ApiKeysPanel() {
           Clés API partenaires
         </Typography>
         <Typography variant="body2" sx={{ color: "#64748B", mb: 2 }}>
-          Chaque clé est liée au tenant courant. La valeur complète n'est
-          affichée qu'à la création.
+          Chaque clé est liée au tenant courant, avec des scopes et une
+          expiration optionnelle. La valeur complète n'est affichée qu'à la
+          création.
         </Typography>
 
         <Box
@@ -112,9 +137,13 @@ function ApiKeysPanel() {
           onSubmit={handleCreate}
           sx={{
             display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "1fr auto" },
+            gridTemplateColumns: {
+              xs: "1fr",
+              md: "1.5fr 1fr 1fr auto",
+            },
             gap: 2,
             mb: 2,
+            alignItems: "center",
           }}
         >
           <TextField
@@ -124,10 +153,29 @@ function ApiKeysPanel() {
             onChange={(event) => setLabel(event.target.value)}
             sx={FIELD_SX}
           />
+          <TextField
+            label="Expiration (jours)"
+            type="number"
+            size="small"
+            value={expiresInDays}
+            onChange={(event) => setExpiresInDays(event.target.value)}
+            inputProps={{ min: 1, max: 3650 }}
+            sx={FIELD_SX}
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={predictScope}
+                onChange={(event) => setPredictScope(event.target.checked)}
+              />
+            }
+            label="Scope predict"
+            sx={{ color: "#334155" }}
+          />
           <Button
             type="submit"
             variant="contained"
-            disabled={busy}
+            disabled={busy || !predictScope}
             sx={{ bgcolor: "#2563EB", fontWeight: 700 }}
           >
             {busy ? "Création..." : "Créer une clé API"}
@@ -177,9 +225,10 @@ function ApiKeysPanel() {
               <TableRow>
                 <TableCell>Préfixe</TableCell>
                 <TableCell>Libellé</TableCell>
+                <TableCell>Scopes</TableCell>
+                <TableCell>Expiration</TableCell>
+                <TableCell>Utilisations</TableCell>
                 <TableCell>Statut</TableCell>
-                <TableCell>Créée le</TableCell>
-                <TableCell>Dernière utilisation</TableCell>
                 <TableCell>Actions</TableCell>
               </TableRow>
             </TableHead>
@@ -198,6 +247,38 @@ function ApiKeysPanel() {
                     {key.label}
                   </TableCell>
                   <TableCell>
+                    <Stack direction="row" spacing={0.5}>
+                      {(key.scopes || []).map((scope) => (
+                        <Chip
+                          key={scope}
+                          size="small"
+                          label={scope}
+                          sx={{
+                            bgcolor: "#EFF6FF",
+                            color: "#1D4ED8",
+                            fontWeight: 700,
+                          }}
+                        />
+                      ))}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    {key.expires_at
+                      ? formatDate(key.expires_at)
+                      : "Illimitée"}
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" sx={{ color: "#0F172A" }}>
+                      {key.usage_count ?? 0}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      sx={{ color: "#64748B" }}
+                    >
+                      Dernière : {formatDate(key.last_used_at) || "—"}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
                     <Chip
                       size="small"
                       label={key.is_active ? "Active" : "Révoquée"}
@@ -208,8 +289,6 @@ function ApiKeysPanel() {
                       }}
                     />
                   </TableCell>
-                  <TableCell>{key.created_at}</TableCell>
-                  <TableCell>{key.last_used_at || "—"}</TableCell>
                   <TableCell>
                     <Button
                       size="small"

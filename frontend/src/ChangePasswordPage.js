@@ -16,6 +16,7 @@ import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import apiClient from "./apiClient";
 import authService from "./authService";
+import MfaPanel from "./MfaPanel";
 
 const FIELD_SX = {
   "& .MuiInputBase-input": { color: "#0F172A" },
@@ -144,13 +145,15 @@ function ChangePasswordPage({ onPasswordChanged }) {
       sx={{
         minHeight: "100vh",
         display: "flex",
-        alignItems: "center",
+        alignItems: mustChangePassword ? "center" : "flex-start",
         justifyContent: "center",
         bgcolor: "#F8FAFC",
         p: 2,
+        py: { xs: 4, md: 6 },
       }}
     >
-      <Card sx={{ width: "100%", maxWidth: 460 }}>
+      <Stack spacing={3} sx={{ width: "100%", maxWidth: 460 }}>
+      <Card>
         <CardContent sx={{ p: 4 }}>
           <Stack spacing={2.5} component="form" onSubmit={handleSubmit}>
             <Box>
@@ -243,6 +246,8 @@ function ChangePasswordPage({ onPasswordChanged }) {
           </Stack>
         </CardContent>
       </Card>
+        {!mustChangePassword && <MfaPanel />}
+      </Stack>
     </Box>
   );
 }

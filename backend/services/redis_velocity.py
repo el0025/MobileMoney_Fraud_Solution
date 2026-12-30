@@ -7,6 +7,7 @@ import json
 import os
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 _CONNECTION_POOLS = {}
@@ -24,6 +25,12 @@ class RedisVelocityService:
 
     @staticmethod
     def _build_client(redis_url=None):
+        if not redis_url:
+            file_path = os.getenv("REDIS_URL_FILE")
+            if file_path:
+                redis_url = Path(file_path).read_text(
+                    encoding="utf-8"
+                ).strip()
         redis_url = redis_url or os.getenv("REDIS_URL")
         if redis_url:
             import redis

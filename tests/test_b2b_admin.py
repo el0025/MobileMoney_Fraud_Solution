@@ -268,6 +268,8 @@ def test_api_key_lifecycle_and_tenant_isolation(
     key_id = created_body["id"]
     assert raw_key.startswith("sk_")
     assert created_body["key_prefix"] == raw_key[:16]
+    assert created_body["scopes"] == ["predict"]
+    assert created_body["usage_count"] == 0
 
     listing = client.get("/v2/api-keys", headers=headers)
     assert listing.status_code == 200
@@ -281,6 +283,11 @@ def test_api_key_lifecycle_and_tenant_isolation(
         json=_predict_payload("txn-b2b-api-key"),
     )
     assert predict.status_code == 200
+
+    refreshed = client.get("/v2/api-keys", headers=headers).get_json()
+    stored_key = next(item for item in refreshed if item["id"] == key_id)
+    assert stored_key["usage_count"] >= 1
+    assert stored_key["last_used_at"] is not None
 
     _, _ = _create_tenant_admin(
         backend_app,
@@ -329,3 +336,84 @@ def test_api_key_lifecycle_and_tenant_isolation(
         json=_predict_payload("txn-b2b-revoked-key"),
     )
     assert after_revoke.status_code == 401
+
+
+def test_api_key_expiry_and_scope_enforcement(
+    backend_app,
+    admin_token,
+):
+    backend_app.redis_velocity_service.redis_client = (
+        fakeredis.FakeStrictRedis(decode_responses=True)
+    )
+    client = backend_app.app.test_client()
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    invalid_scopes = client.post(
+        "/v2/api-keys",
+        headers=headers,
+        json={"label": "bad-scope", "scopes": ["admin"]},
+    )
+    assert invalid_scopes.status_code == 400
+
+    invalid_expiry = client.post(
+        "/v2/api-keys",
+        headers=headers,
+        json={"label": "bad-expiry", "expires_in_days": 0},
+    )
+    assert invalid_expiry.status_code == 400
+
+    created = client.post(
+        "/v2/api-keys",
+        headers=headers,
+        json={
+            "label": "expiring-key",
+            "scopes": ["predict"],
+            "expires_in_days": 30,
+        },
+    )
+    assert created.status_code == 201
+    created_body = created.get_json()
+    raw_key = created_body["api_key"]
+    key_id = created_body["id"]
+    assert created_body["expires_at"] is not None
+
+    with backend_app.app.app_context():
+        api_key = backend_app.db.session.get(backend_app.ApiKey, key_id)
+        api_key.expires_at = backend_app._utcnow_naive() - (
+            backend_app.datetime.timedelta(days=1)
+        )
+        backend_app.db.session.commit()
+    backend_app._api_key_tenant_cache.clear()
+
+    expired = client.post(
+        "/predict",
+        headers={"x-api-key": raw_key},
+        json=_predict_payload("txn-b2b-expired-key"),
+    )
+    assert expired.status_code == 401
+    assert expired.get_json()["error"] == "API key expirée"
+
+    no_scope_key = "sk_no_scope_" + "x" * 24
+    with backend_app.app.app_context():
+        tenant = backend_app.ensure_default_tenant()
+        backend_app.db.session.add(
+            backend_app.ApiKey(
+                tenant_id=tenant.id,
+                key_prefix=no_scope_key[:16],
+                key_hash=backend_app._hash_api_key(no_scope_key),
+                label="no-scope",
+                scopes=[],
+                is_active=True,
+                usage_count=0,
+            )
+        )
+        backend_app.db.session.commit()
+    backend_app._api_key_tenant_cache.clear()
+
+    denied = client.post(
+        "/predict",
+        headers={"x-api-key": no_scope_key},
+        json=_predict_payload("txn-b2b-no-scope"),
+    )
+    assert denied.status_code == 403
+    assert denied.get_json()["error"] == "Scope API insuffisant"

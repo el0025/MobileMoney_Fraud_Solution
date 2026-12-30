@@ -3,11 +3,31 @@
   "info": {
     "title": "Fraud Detection B2B API",
     "version": "2.0.0",
-    "description": "API de détection de fraude pour les paiements mobiles."
+    "description": "API de détection de fraude pour les paiements Mobile Money. Les partenaires appellent POST /predict ou POST /v2/predict avec une clé API disposant du scope predict. Les routes d'administration, de revue et de MFA utilisent un JWT d'accès."
   },
   "servers": [
     {
-      "url": "http://localhost"
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Prédiction B2B"
+    },
+    {
+      "name": "Authentification"
+    },
+    {
+      "name": "Exploitation interne"
+    },
+    {
+      "name": "Administration tenant"
+    },
+    {
+      "name": "Audit"
+    },
+    {
+      "name": "Système"
     }
   ],
   "security": [
@@ -18,7 +38,11 @@
   "paths": {
     "/predict": {
       "post": {
-        "summary": "Évaluer une transaction",
+        "tags": [
+          "Prédiction B2B"
+        ],
+        "summary": "Évaluer une transaction Mobile Money",
+        "description": "Alias public de POST /v2/predict. Le pipeline applique la validation stricte, l'idempotence, les compteurs de vélocité Redis, les quatre détecteurs et la persistance de la décision.",
         "operationId": "predict",
         "security": [
           {
@@ -37,7 +61,7 @@
         },
         "responses": {
           "200": {
-            "description": "Décision de risque",
+            "description": "Décision de risque, ou réponse idempotente mise en cache",
             "content": {
               "application/json": {
                 "schema": {
@@ -47,27 +71,84 @@
             }
           },
           "401": {
-            "description": "Clé API manquante ou invalide"
+            "$ref": "#/components/responses/UnauthorizedApiKey"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenScope"
           },
           "409": {
-            "description": "Conflit d'idempotence"
+            "$ref": "#/components/responses/IdempotencyConflict"
           },
           "422": {
-            "description": "Erreur de validation"
+            "$ref": "#/components/responses/ValidationError"
           },
           "429": {
-            "description": "Trop de requêtes"
+            "$ref": "#/components/responses/RateLimited"
           }
         }
       }
     },
     "/v2/predict": {
       "post": {
-        "summary": "Évaluer une transaction v2",
+        "tags": [
+          "Prédiction B2B"
+        ],
+        "summary": "Évaluer une transaction Mobile Money (contrat v2)",
         "operationId": "predictV2",
         "security": [
           {
             "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Décision de risque, ou réponse idempotente mise en cache",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedApiKey"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenScope"
+          },
+          "409": {
+            "$ref": "#/components/responses/IdempotencyConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/v2/cockpit/predict": {
+      "post": {
+        "tags": [
+          "Exploitation interne"
+        ],
+        "summary": "Évaluer une transaction depuis le cockpit authentifié",
+        "operationId": "cockpitPredict",
+        "security": [
+          {
+            "BearerAuth": []
           }
         ],
         "requestBody": {
@@ -92,24 +173,147 @@
             }
           },
           "401": {
-            "description": "Clé API manquante ou invalide"
-          },
-          "409": {
-            "description": "Conflit d'idempotence"
+            "$ref": "#/components/responses/UnauthorizedToken"
           },
           "422": {
-            "description": "Erreur de validation"
-          },
-          "429": {
-            "description": "Trop de requêtes"
+            "$ref": "#/components/responses/ValidationError"
           }
         }
       }
     },
-    "/v2/transactions": {
-      "get": {
-        "summary": "Lister les évaluations v2",
-        "operationId": "listEvaluations",
+    "/login": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Connexion par mot de passe",
+        "description": "Retourne un access token en JSON et un refresh token dans un cookie HttpOnly. Si la MFA est activée, retourne mfa_required avec un jeton temporaire.",
+        "operationId": "login",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session ouverte ou vérification MFA requise",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MfaChallengeResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Identifiants invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/login/mfa": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Finaliser une connexion MFA",
+        "operationId": "loginMfa",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaVerificationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session ouverte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/refresh": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Renouveler l'access token",
+        "description": "Lit le refresh token dans le cookie HttpOnly et le fait tourner. Le navigateur doit utiliser withCredentials.",
+        "operationId": "refresh",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Nouvel access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/logout": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Fermer la session",
+        "operationId": "logout",
         "security": [
           {
             "BearerAuth": []
@@ -117,20 +321,355 @@
         ],
         "responses": {
           "200": {
+            "description": "Access token révoqué et cookie refresh supprimé"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      }
+    },
+    "/auth/oidc/status": {
+      "get": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Vérifier si le SSO OIDC est configuré",
+        "operationId": "oidcStatus",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Disponibilité du SSO",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/oidc/login": {
+      "get": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Démarrer la connexion SSO OIDC",
+        "description": "Crée un state et un nonce en session, puis redirige vers le fournisseur d'identité configuré.",
+        "operationId": "oidcLogin",
+        "security": [],
+        "responses": {
+          "302": {
+            "description": "Redirection vers le fournisseur OIDC"
+          },
+          "502": {
+            "description": "Fournisseur OIDC indisponible"
+          },
+          "503": {
+            "description": "SSO OIDC non configuré"
+          }
+        }
+      }
+    },
+    "/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Traiter le retour du fournisseur OIDC",
+        "description": "Échange le code, valide la signature, l'audience, l'émetteur et le nonce, provisionne le compte si autorisé, puis redirige vers l'interface avec le refresh token en cookie HttpOnly.",
+        "operationId": "oidcCallback",
+        "security": [],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirection vers /login?oidc=1 ou /login?oidc_error=..."
+          },
+          "400": {
+            "description": "State ou code OIDC invalide"
+          },
+          "503": {
+            "description": "SSO OIDC non configuré"
+          }
+        }
+      }
+    },
+    "/v2/auth/change-password": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Changer le mot de passe courant",
+        "operationId": "changePassword",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Mot de passe modifié et session renouvelée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      }
+    },
+    "/v2/auth/mfa/status": {
+      "get": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Consulter l'état MFA du compte",
+        "operationId": "mfaStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "État MFA",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      }
+    },
+    "/v2/auth/mfa/setup": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Initialiser un secret TOTP",
+        "operationId": "mfaSetup",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Secret TOTP et URI otpauth",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaSetupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      }
+    },
+    "/v2/auth/mfa/enable": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Activer la MFA après vérification d'un code",
+        "operationId": "mfaEnable",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MFA activée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      }
+    },
+    "/v2/auth/mfa/disable": {
+      "post": {
+        "tags": [
+          "Authentification"
+        ],
+        "summary": "Désactiver la MFA",
+        "description": "Exige le mot de passe courant et un code TOTP valide.",
+        "operationId": "mfaDisable",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaDisableRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MFA désactivée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      }
+    },
+    "/v2/transactions": {
+      "get": {
+        "tags": [
+          "Exploitation interne"
+        ],
+        "summary": "Lister les évaluations v2 du tenant",
+        "operationId": "listEvaluations",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PerPage"
+          },
+          {
+            "name": "decision",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "APPROVE",
+                "REVIEW",
+                "DECLINE"
+              ]
+            }
+          },
+          {
+            "name": "risk_level",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "analyst_verdict",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CONFIRMED_FRAUD",
+                "FALSE_POSITIVE"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "description": "Liste paginée des évaluations"
           },
           "401": {
-            "description": "Jeton manquant ou invalide"
+            "$ref": "#/components/responses/UnauthorizedToken"
           },
           "403": {
-            "description": "Rôle insuffisant"
+            "description": "Rôle administrateur requis"
           }
         }
       }
     },
     "/v2/transactions/review-queue": {
       "get": {
-        "summary": "File de revue manuelle",
+        "tags": [
+          "Exploitation interne"
+        ],
+        "summary": "Lister la file de revue manuelle",
         "operationId": "reviewQueue",
         "security": [
           {
@@ -139,13 +678,22 @@
         ],
         "responses": {
           "200": {
-            "description": "Évaluations en attente de revue"
+            "description": "Évaluations REVIEW sans verdict analyste"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "403": {
+            "description": "Rôle administrateur requis"
           }
         }
       }
     },
     "/v2/transactions/{transaction_id}/review": {
       "patch": {
+        "tags": [
+          "Exploitation interne"
+        ],
         "summary": "Qualifier une évaluation",
         "operationId": "reviewEvaluation",
         "security": [
@@ -163,21 +711,40 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Verdict enregistré"
+            "description": "Verdict enregistré et journalisé"
           },
           "400": {
-            "description": "Verdict invalide"
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "403": {
+            "description": "Rôle administrateur requis"
           },
           "404": {
-            "description": "Évaluation introuvable"
+            "description": "Évaluation introuvable dans le tenant"
           }
         }
       }
     },
     "/v2/transactions/export": {
       "get": {
+        "tags": [
+          "Exploitation interne"
+        ],
         "summary": "Exporter les évaluations en CSV",
         "operationId": "exportEvaluations",
         "security": [
@@ -187,13 +754,27 @@
         ],
         "responses": {
           "200": {
-            "description": "Fichier CSV"
+            "description": "Fichier CSV du tenant",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
           }
         }
       }
     },
     "/v2/metrics": {
       "get": {
+        "tags": [
+          "Exploitation interne"
+        ],
         "summary": "Métriques opérationnelles v2",
         "operationId": "metricsV2",
         "security": [
@@ -203,30 +784,136 @@
         ],
         "responses": {
           "200": {
-            "description": "Compteurs par décision et niveau de risque"
+            "description": "Compteurs par décision, niveau de risque et verdict analyste"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
           }
         }
       }
     },
     "/v2/audit-logs": {
       "get": {
-        "summary": "Journal d'audit",
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Consulter le journal d'audit filtrable",
         "operationId": "auditLogs",
         "security": [
           {
             "BearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AuditAction"
+          },
+          {
+            "$ref": "#/components/parameters/AuditResourceType"
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DateFrom"
+          },
+          {
+            "$ref": "#/components/parameters/DateTo"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/AuditPerPage"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Événements d'audit paginés"
+            "description": "Événements d'audit paginés du tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditLogsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "403": {
+            "description": "Rôle administrateur requis"
+          }
+        }
+      }
+    },
+    "/v2/audit-logs/export": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Exporter le journal d'audit en CSV",
+        "operationId": "exportAuditLogs",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AuditAction"
+          },
+          {
+            "$ref": "#/components/parameters/AuditResourceType"
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DateFrom"
+          },
+          {
+            "$ref": "#/components/parameters/DateTo"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Export CSV filtré",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
           }
         }
       }
     },
     "/v2/users": {
       "get": {
-        "summary": "Lister les utilisateurs",
+        "tags": [
+          "Administration tenant"
+        ],
+        "summary": "Lister les utilisateurs du tenant",
         "operationId": "listUsers",
         "security": [
           {
@@ -235,22 +922,310 @@
         ],
         "responses": {
           "200": {
-            "description": "Utilisateurs enregistrés"
+            "description": "Utilisateurs du tenant courant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserPublic"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "403": {
+            "description": "Rôle administrateur requis"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Administration tenant"
+        ],
+        "summary": "Créer un utilisateur dans le tenant",
+        "operationId": "createUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Utilisateur créé ; mot de passe temporaire retourné une seule fois s'il a été généré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserCreatedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "403": {
+            "description": "Rôle administrateur requis"
+          }
+        }
+      }
+    },
+    "/v2/users/{user_id}": {
+      "patch": {
+        "tags": [
+          "Administration tenant"
+        ],
+        "summary": "Modifier le rôle ou l'activation d'un utilisateur",
+        "operationId": "updateUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Utilisateur mis à jour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPublic"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "404": {
+            "description": "Utilisateur introuvable dans le tenant"
+          }
+        }
+      }
+    },
+    "/v2/users/{user_id}/reset-password": {
+      "post": {
+        "tags": [
+          "Administration tenant"
+        ],
+        "summary": "Réinitialiser le mot de passe d'un utilisateur",
+        "operationId": "resetUserPassword",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mot de passe temporaire généré et sessions révoquées",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserCreatedResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "404": {
+            "description": "Utilisateur introuvable dans le tenant"
+          }
+        }
+      }
+    },
+    "/v2/api-keys": {
+      "get": {
+        "tags": [
+          "Administration tenant"
+        ],
+        "summary": "Lister les clés API du tenant",
+        "description": "Les valeurs complètes ne sont jamais retournées après la création.",
+        "operationId": "listApiKeys",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Clés API avec scopes, expiration et statistiques d'usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiKeyPublic"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Administration tenant"
+        ],
+        "summary": "Créer une clé API",
+        "operationId": "createApiKey",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Clé créée ; la valeur secrète complète est retournée une seule fois",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          }
+        }
+      }
+    },
+    "/v2/api-keys/{key_id}/revoke": {
+      "post": {
+        "tags": [
+          "Administration tenant"
+        ],
+        "summary": "Révoquer une clé API",
+        "operationId": "revokeApiKey",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Clé révoquée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyPublic"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedToken"
+          },
+          "404": {
+            "description": "Clé introuvable dans le tenant"
           }
         }
       }
     },
     "/system/health": {
       "get": {
-        "summary": "État de santé du service",
+        "tags": [
+          "Système"
+        ],
+        "summary": "État de santé de l'API, de PostgreSQL et de Redis",
         "operationId": "health",
         "security": [],
         "responses": {
           "200": {
-            "description": "Service disponible"
+            "description": "Tous les composants sont disponibles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Service dégradé"
+            "description": "Au moins un composant est indisponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -261,12 +1236,158 @@
       "ApiKeyAuth": {
         "type": "apiKey",
         "in": "header",
-        "name": "X-API-Key"
+        "name": "X-API-Key",
+        "description": "Clé partenaire scope predict. Les clés renouvelées peuvent expirer."
       },
       "BearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "bearerFormat": "JWT"
+        "bearerFormat": "JWT",
+        "description": "Access token obtenu après connexion ou MFA."
+      }
+    },
+    "parameters": {
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "PerPage": {
+        "name": "per_page",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "AuditPerPage": {
+        "name": "per_page",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        }
+      },
+      "AuditAction": {
+        "name": "action",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "examples": [
+            "user.created",
+            "api_key.created",
+            "api_key.revoked",
+            "transaction.reviewed"
+          ]
+        }
+      },
+      "AuditResourceType": {
+        "name": "resource_type",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "examples": [
+            "user",
+            "api_key",
+            "transaction"
+          ]
+        }
+      },
+      "DateFrom": {
+        "name": "date_from",
+        "in": "query",
+        "description": "Date ISO 8601 ou date locale YYYY-MM-DD",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "DateTo": {
+        "name": "date_to",
+        "in": "query",
+        "description": "Date ISO 8601 ou date locale YYYY-MM-DD incluse",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Requête invalide",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "UnauthorizedApiKey": {
+        "description": "Clé API manquante, invalide, révoquée ou expirée",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "UnauthorizedToken": {
+        "description": "Jeton d'accès manquant, invalide, expiré ou révoqué",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "ForbiddenScope": {
+        "description": "La clé API ne possède pas le scope predict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "IdempotencyConflict": {
+        "description": "Le transaction_id existe déjà avec un payload différent",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Payload non conforme au schéma strict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Limite de débit dépassée",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -288,25 +1409,37 @@
         "properties": {
           "transaction_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Identifiant unique de la tentative ; sert à l'idempotence"
           },
           "operation_type": {
             "type": "string",
-            "enum": ["PAYIN", "P2P", "PAYOUT", "CASHOUT"]
+            "enum": [
+              "PAYIN",
+              "P2P",
+              "PAYOUT",
+              "CASHOUT"
+            ]
           },
           "sender_id": {
             "type": "string",
             "minLength": 1
           },
           "receiver_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "Obligatoire pour P2P et PAYOUT"
           },
           "agent_id": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "Obligatoire pour PAYOUT et CASHOUT"
           },
           "amount": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "description": "Montant fini strictement positif"
           },
           "balance_before": {
             "type": "number",
@@ -314,7 +1447,8 @@
           },
           "sim_age_hours": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Entier strict, les booléens sont refusés"
           },
           "device_id": {
             "type": "string",
@@ -322,59 +1456,738 @@
           },
           "account_profile": {
             "type": "string",
-            "enum": ["PARTICULIER", "COMMERCANT", "AGENT"]
+            "enum": [
+              "PARTICULIER",
+              "COMMERCANT",
+              "AGENT"
+            ]
           },
           "is_new_beneficiary": {
             "type": "boolean"
           },
           "currency": {
             "type": "string",
-            "minLength": 3,
-            "maxLength": 3
+            "pattern": "^[A-Z]{3}$",
+            "description": "Code ISO 4217 en majuscules"
           },
           "occurred_at": {
             "type": "string",
             "format": "date-time"
           },
           "country": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "description": "Code ISO 3166-1 alpha-2 optionnel"
           }
-        }
+        },
+        "description": "Règles conditionnelles : receiver_id est obligatoire pour P2P/PAYOUT ; agent_id est obligatoire pour PAYOUT/CASHOUT."
       },
       "PredictResponse": {
         "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "transaction_id",
+          "score",
+          "risk_level",
+          "decision",
+          "recommended_action",
+          "reasons",
+          "detectors",
+          "generated_at",
+          "schema_version"
+        ],
         "properties": {
           "transaction_id": {
             "type": "string"
           },
           "score": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
           },
           "risk_level": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ]
           },
           "decision": {
             "type": "string",
-            "enum": ["APPROVE", "REVIEW", "DECLINE"]
+            "enum": [
+              "APPROVE",
+              "REVIEW",
+              "DECLINE"
+            ]
           },
           "recommended_action": {
             "type": "string",
-            "enum": ["ALLOW", "STEP_UP", "BLOCK"]
+            "enum": [
+              "ALLOW",
+              "STEP_UP",
+              "BLOCK"
+            ]
           },
           "reasons": {
             "type": "array",
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/Reason"
             }
           },
           "detectors": {
-            "type": "object"
+            "$ref": "#/components/schemas/Detectors"
           },
           "generated_at": {
-            "type": "string"
+            "type": "string",
+            "format": "date-time"
           },
           "schema_version": {
+            "type": "string",
+            "enum": [
+              "2.0"
+            ]
+          }
+        }
+      },
+      "Reason": {
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
             "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "DetectorResult": {
+        "type": "object",
+        "required": [
+          "triggered",
+          "score",
+          "signals"
+        ],
+        "properties": {
+          "triggered": {
+            "type": "boolean"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Detectors": {
+        "type": "object",
+        "required": [
+          "pass_through",
+          "sim_swap",
+          "social_engineering",
+          "agent_collusion"
+        ],
+        "properties": {
+          "pass_through": {
+            "$ref": "#/components/schemas/DetectorResult"
+          },
+          "sim_swap": {
+            "$ref": "#/components/schemas/DetectorResult"
+          },
+          "social_engineering": {
+            "$ref": "#/components/schemas/DetectorResult"
+          },
+          "agent_collusion": {
+            "$ref": "#/components/schemas/DetectorResult"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 1
+          }
+        }
+      },
+      "MfaChallengeResponse": {
+        "type": "object",
+        "required": [
+          "mfa_required",
+          "mfa_token"
+        ],
+        "properties": {
+          "mfa_required": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "mfa_token": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "MfaVerificationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mfa_token",
+          "code"
+        ],
+        "properties": {
+          "mfa_token": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        }
+      },
+      "TokenResponse": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "must_change_password"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "must_change_password": {
+            "type": "boolean"
+          },
+          "user": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "user"
+                ]
+              },
+              "must_change_password": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "OidcStatusResponse": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MfaStatusResponse": {
+        "type": "object",
+        "required": [
+          "mfa_enabled"
+        ],
+        "properties": {
+          "mfa_enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MfaSetupResponse": {
+        "type": "object",
+        "required": [
+          "secret",
+          "otpauth_uri",
+          "mfa_enabled"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "otpauth_uri": {
+            "type": "string"
+          },
+          "mfa_enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MfaCodeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        }
+      },
+      "MfaDisableRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "current_password",
+          "code"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        }
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "format": "password"
+          },
+          "new_password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 12
+          }
+        }
+      },
+      "ReviewRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "analyst_verdict"
+        ],
+        "properties": {
+          "analyst_verdict": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED_FRAUD",
+              "FALSE_POSITIVE"
+            ]
+          }
+        }
+      },
+      "UserCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 12,
+            "description": "Optionnel ; sinon un mot de passe temporaire est généré"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "user"
+            ],
+            "default": "user"
+          }
+        }
+      },
+      "UserUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "user"
+            ]
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UserPublic": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "email",
+          "role",
+          "is_active",
+          "must_change_password"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "tenant_id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "user"
+            ]
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "must_change_password": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_login_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "UserCreatedResponse": {
+        "type": "object",
+        "required": [
+          "user",
+          "must_change_password"
+        ],
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserPublic"
+          },
+          "temporary_password": {
+            "type": "string",
+            "description": "Retourné uniquement à la création ou à la réinitialisation"
+          },
+          "must_change_password": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApiKeyCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 120,
+            "default": "default"
+          },
+          "scopes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "predict"
+              ]
+            },
+            "default": [
+              "predict"
+            ]
+          },
+          "expires_in_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Optionnel ; absence signifie clé sans expiration"
+          }
+        }
+      },
+      "ApiKeyPublic": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "key_prefix",
+          "label",
+          "scopes",
+          "usage_count",
+          "is_active",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "tenant_id": {
+            "type": "integer"
+          },
+          "key_prefix": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "predict"
+              ]
+            }
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "usage_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ApiKeyCreated": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ApiKeyPublic"
+          },
+          {
+            "type": "object",
+            "required": [
+              "api_key"
+            ],
+            "properties": {
+              "api_key": {
+                "type": "string",
+                "description": "Secret complet affiché une seule fois"
+              }
+            }
+          }
+        ]
+      },
+      "AuditLog": {
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "tenant_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "actor_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "actor_email": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "type": "string"
+          },
+          "resource_type": {
+            "type": "string",
+            "nullable": true
+          },
+          "resource_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "object",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AuditPagination": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "pages"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AuditLogsResponse": {
+        "type": "object",
+        "required": [
+          "logs",
+          "pagination"
+        ],
+        "properties": {
+          "logs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditLog"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/AuditPagination"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "components"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "DEGRADED"
+            ]
+          },
+          "components": {
+            "type": "object",
+            "required": [
+              "api",
+              "database",
+              "redis"
+            ],
+            "properties": {
+              "api": {
+                "type": "string",
+                "enum": [
+                  "UP"
+                ]
+              },
+              "database": {
+                "type": "string",
+                "enum": [
+                  "UP",
+                  "DOWN"
+                ]
+              },
+              "redis": {
+                "type": "string",
+                "enum": [
+                  "UP",
+                  "DOWN"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         }
       }

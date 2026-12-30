@@ -11,9 +11,31 @@ def test_openapi_endpoint_is_valid(backend_app):
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["openapi"].startswith("3.0")
-    assert "/predict" in payload["paths"]
-    assert "/v2/predict" in payload["paths"]
-    assert "/system/health" in payload["paths"]
+    expected_paths = {
+        "/predict",
+        "/v2/predict",
+        "/v2/audit-logs",
+        "/v2/audit-logs/export",
+        "/v2/api-keys",
+        "/v2/auth/mfa/setup",
+        "/auth/oidc/login",
+        "/system/health",
+    }
+    assert expected_paths.issubset(payload["paths"].keys())
+    assert {
+        "ApiKeyAuth",
+        "BearerAuth",
+    }.issubset(payload["components"]["securitySchemes"].keys())
+    assert "exportAuditLogs" == payload["paths"]["/v2/audit-logs/export"][
+        "get"
+    ]["operationId"]
+
+
+def test_swagger_docs_page_is_served(backend_app):
+    response = backend_app.app.test_client().get("/docs/")
+
+    assert response.status_code == 200
+    assert b"swagger-ui" in response.data.lower()
 
 
 def test_postman_collection_is_valid_and_complete():

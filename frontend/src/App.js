@@ -22,6 +22,7 @@ function App() {
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [error, setError] = useState("");
   const [sessionChecking, setSessionChecking] = useState(true);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -67,7 +68,7 @@ function App() {
         if (isMounted) {
           setUser(null);
           setRole(null);
-        setMustChangePassword(false);
+          setMustChangePassword(false);
         }
       } finally {
         if (isMounted) {
@@ -83,30 +84,72 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let isMounted = true;
+
+    authService
+      .getOidcStatus()
+      .then((enabled) => {
+        if (isMounted) {
+          setOidcEnabled(enabled);
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setOidcEnabled(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const oidcError = params.get("oidc_error");
+    if (!oidcError) {
+      return;
+    }
+
+    const messages = {
+      oidc_failed: "La connexion SSO a échoué. Réessayez ou utilisez vos identifiants.",
+      access_denied: "La connexion SSO a été refusée par le fournisseur d'identité.",
+    };
+    setError(messages[oidcError] || "La connexion SSO n'a pas pu aboutir.");
+  }, [location.search]);
+
   // Authenticate with the backend and redirect based on the returned role.
+  const completeLogin = (session) => {
+    const nextUser = session.email || authService.getCurrentUser();
+    const nextRole = session.role || authService.getCurrentRole();
+    const nextMustChangePassword = Boolean(
+      session.mustChangePassword ?? session.must_change_password
+    );
+
+    setUser(nextUser);
+    setRole(nextRole);
+    setMustChangePassword(nextMustChangePassword);
+    setError("");
+
+    if (nextMustChangePassword) {
+      navigate("/change-password");
+    } else if (nextRole === "admin") {
+      navigate("/admin");
+    } else {
+      navigate("/dashboard");
+    }
+  };
+
   const handleLogin = async (email, password) => {
     try {
-      const session = await authService.login(email, password);
-      const nextUser = session.email || authService.getCurrentUser();
-      const nextRole = session.role || authService.getCurrentRole();
-      const nextMustChangePassword = Boolean(
-        session.mustChangePassword ?? session.must_change_password
-      );
-
-      setUser(nextUser);
-      setRole(nextRole);
-      setMustChangePassword(nextMustChangePassword);
-      setError("");
-
-      if (nextMustChangePassword) {
-        navigate("/change-password");
-      } else if (nextRole === "admin") {
-        navigate("/admin");
-      } else {
-        navigate("/dashboard");
+      const result = await authService.login(email, password);
+      if (result?.mfaRequired) {
+        setError("");
+        return result;
       }
-
-      return true;
+      completeLogin(result);
+      return { success: true };
     } catch (loginError) {
       console.error("Erreur lors de la connexion :", loginError);
       const status = loginError.response?.status;
@@ -118,8 +161,31 @@ function App() {
       } else {
         setError(backendMessage || "Identifiants invalides !");
       }
+      return { success: false };
+    }
+  };
+
+  const handleVerifyMfa = async (mfaToken, code) => {
+    try {
+      const session = await authService.verifyMfa(mfaToken, code);
+      completeLogin(session);
+      return true;
+    } catch (verifyError) {
+      console.error("Erreur lors de la vérification MFA :", verifyError);
+      const status = verifyError.response?.status;
+      if (status === 429) {
+        setError("Trop de tentatives. Réessayez dans une minute.");
+      } else {
+        setError(
+          verifyError.response?.data?.error || "Code MFA invalide"
+        );
+      }
       return false;
     }
+  };
+
+  const handleOidcLogin = () => {
+    window.location.assign(authService.getOidcLoginUrl());
   };
 
   // Notify the backend logout endpoint before clearing local state.
@@ -237,7 +303,13 @@ function App() {
         path="/login"
         element={
           <PublicRoute>
-            <LoginPage onLogin={handleLogin} error={error} />
+            <LoginPage
+              onLogin={handleLogin}
+              onVerifyMfa={handleVerifyMfa}
+              onOidcLogin={handleOidcLogin}
+              oidcEnabled={oidcEnabled}
+              error={error}
+            />
           </PublicRoute>
         }
       />

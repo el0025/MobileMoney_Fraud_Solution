@@ -99,7 +99,31 @@ export function clearAuthSession() {
 
 export async function login(email, password) {
   const response = await authHttp.post("/login", { email, password });
+  if (response.data?.mfa_required) {
+    return {
+      mfaRequired: true,
+      mfaToken: response.data.mfa_token,
+    };
+  }
   return saveAuthSession(response.data);
+}
+
+export async function verifyMfa(mfaToken, code) {
+  const response = await authHttp.post("/login/mfa", {
+    mfa_token: mfaToken,
+    code,
+  });
+  return saveAuthSession(response.data);
+}
+
+export async function getOidcStatus() {
+  const response = await authHttp.get("/auth/oidc/status");
+  return Boolean(response.data?.enabled);
+}
+
+export function getOidcLoginUrl() {
+  const baseUrl = API_BASE_URL.replace(/\/$/, "");
+  return `${baseUrl}/auth/oidc/login`;
 }
 
 export async function refreshAccessToken() {
@@ -131,6 +155,9 @@ const authService = {
   saveAuthSession,
   clearAuthSession,
   login,
+  verifyMfa,
+  getOidcStatus,
+  getOidcLoginUrl,
   refreshAccessToken,
   logout,
 };

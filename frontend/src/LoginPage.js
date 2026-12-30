@@ -4,6 +4,7 @@ import {
   Alert,
   Box,
   Button,
+  Divider,
   IconButton,
   InputAdornment,
   Paper,
@@ -16,6 +17,7 @@ import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import RuleOutlinedIcon from "@mui/icons-material/RuleOutlined";
 import SecurityRoundedIcon from "@mui/icons-material/SecurityRounded";
+import VpnKeyOutlinedIcon from "@mui/icons-material/VpnKeyOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 
@@ -40,10 +42,19 @@ const LOGIN_POINTS = [
   },
 ];
 
-const LoginPage = ({ onLogin, error }) => {
+const LoginPage = ({
+  onLogin,
+  onVerifyMfa,
+  onOidcLogin,
+  oidcEnabled,
+  error,
+}) => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaToken, setMfaToken] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async (event) => {
@@ -56,10 +67,37 @@ const LoginPage = ({ onLogin, error }) => {
     setLoading(true);
 
     try {
-      await onLogin(email, password);
+      const result = await onLogin(email, password);
+      if (result?.mfaRequired) {
+        setMfaToken(result.mfaToken);
+        setMfaRequired(true);
+        setMfaCode("");
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleVerifyMfa = async (event) => {
+    event.preventDefault();
+
+    if (!mfaCode || mfaCode.length !== 6 || loading) {
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      await onVerifyMfa(mfaToken, mfaCode);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const cancelMfa = () => {
+    setMfaRequired(false);
+    setMfaToken("");
+    setMfaCode("");
   };
 
   return (
@@ -177,7 +215,12 @@ const LoginPage = ({ onLogin, error }) => {
             boxShadow: "0 18px 45px rgba(15, 23, 42, 0.08)",
           }}
         >
-          <Stack spacing={3} component="form" onSubmit={handleLogin}>
+          <Stack
+            key={mfaRequired ? "mfa" : "login"}
+            spacing={3}
+            component="form"
+            onSubmit={mfaRequired ? handleVerifyMfa : handleLogin}
+          >
             <Box>
               <Typography
                 sx={{
@@ -187,10 +230,12 @@ const LoginPage = ({ onLogin, error }) => {
                   letterSpacing: "-0.02em",
                 }}
               >
-                Connexion
+                {mfaRequired ? "Vérification en deux étapes" : "Connexion"}
               </Typography>
               <Typography sx={{ color: "#64748B", mt: 0.75 }}>
-                Accédez à votre espace de travail.
+                {mfaRequired
+                  ? "Saisissez le code à 6 chiffres généré par votre application d'authentification."
+                  : "Accédez à votre espace de travail."}
               </Typography>
             </Box>
 
@@ -200,7 +245,23 @@ const LoginPage = ({ onLogin, error }) => {
               </Alert>
             )}
 
-            <Stack spacing={2}>
+            {mfaRequired ? (
+              <TextField
+                label="Code de vérification"
+                value={mfaCode}
+                onChange={(event) =>
+                  setMfaCode(
+                    event.target.value.replace(/\D/g, "").slice(0, 6)
+                  )
+                }
+                fullWidth
+                required
+                autoFocus
+                placeholder="123456"
+                inputProps={{ inputMode: "numeric", maxLength: 6 }}
+              />
+            ) : (
+              <Stack spacing={2}>
               <TextField
                 label="Adresse e-mail"
                 type="email"
@@ -245,12 +306,13 @@ const LoginPage = ({ onLogin, error }) => {
                   ),
                 }}
               />
-            </Stack>
+              </Stack>
+            )}
 
             <Button
               type="submit"
               variant="contained"
-              disabled={loading}
+              disabled={loading || (mfaRequired && mfaCode.length !== 6)}
               fullWidth
               startIcon={<LockOutlinedIcon />}
               sx={{
@@ -260,29 +322,79 @@ const LoginPage = ({ onLogin, error }) => {
                 "&:hover": { bgcolor: "#1D4ED8" },
               }}
             >
-              {loading ? "Connexion en cours..." : "Se connecter"}
+              {loading
+                ? mfaRequired
+                  ? "Vérification..."
+                  : "Connexion en cours..."
+                : mfaRequired
+                ? "Vérifier le code"
+                : "Se connecter"}
             </Button>
 
-            <Typography
-              variant="body2"
-              sx={{ color: "#64748B", textAlign: "center" }}
-            >
-              Mot de passe oublié ? Contactez votre administrateur.
-            </Typography>
+            {mfaRequired ? (
+              <Button
+                type="button"
+                variant="text"
+                onClick={cancelMfa}
+                sx={{
+                  color: "#475569",
+                  fontWeight: 700,
+                  alignSelf: "center",
+                }}
+              >
+                Annuler
+              </Button>
+            ) : (
+              <>
+                {oidcEnabled && (
+                  <>
+                    <Divider sx={{ color: "#64748B", fontSize: 13 }}>
+                      ou
+                    </Divider>
+                    <Button
+                      type="button"
+                      variant="outlined"
+                      onClick={onOidcLogin}
+                      fullWidth
+                      startIcon={<VpnKeyOutlinedIcon />}
+                      sx={{
+                        py: 1.15,
+                        borderColor: "#CBD5E1",
+                        color: "#0F172A",
+                        fontWeight: 750,
+                        "&:hover": {
+                          borderColor: "#2563EB",
+                          bgcolor: "#EFF6FF",
+                        },
+                      }}
+                    >
+                      Continuer avec le SSO de l'entreprise
+                    </Button>
+                  </>
+                )}
 
-            <Button
-              component={Link}
-              to="/"
-              variant="text"
-              startIcon={<ArrowBackRoundedIcon />}
-              sx={{
-                color: "#475569",
-                fontWeight: 700,
-                alignSelf: "center",
-              }}
-            >
-              Retour à l’accueil
-            </Button>
+                <Typography
+                  variant="body2"
+                  sx={{ color: "#64748B", textAlign: "center" }}
+                >
+                  Mot de passe oublié ? Contactez votre administrateur.
+                </Typography>
+
+                <Button
+                  component={Link}
+                  to="/"
+                  variant="text"
+                  startIcon={<ArrowBackRoundedIcon />}
+                  sx={{
+                    color: "#475569",
+                    fontWeight: 700,
+                    alignSelf: "center",
+                  }}
+                >
+                  Retour à l’accueil
+                </Button>
+              </>
+            )}
           </Stack>
         </Paper>
       </Box>

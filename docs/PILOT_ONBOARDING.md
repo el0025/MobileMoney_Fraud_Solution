@@ -17,19 +17,29 @@ Ce document décrit la procédure d'intégration d'un premier partenaire
 - URL de base du pilote : `https://api.<domaine-partenaire>` (HTTPS obligatoire
   en production).
 - Supervision : `GET /system/health` (200 healthy, 503 degraded).
-- Contrat public : `GET /openapi.json` et `docs/postman_collection.json`.
+- Contrat public : `GET /openapi.json`, documentation interactive `GET /docs/`
+  et `docs/postman_collection.json`.
 - Un tenant et une clé API dédiés par partenaire.
 
 ## 3. Attribution et gestion des clés API
 
-Les clés partenaires sont définies côté serveur dans la variable
-`TENANT_API_KEYS` du fichier `.env` (non versionné) :
+Deux mécanismes sont disponibles :
+
+1. **Clé créée depuis l'administration** (`POST /v2/api-keys`) : recommandé
+   pour les partenaires. La valeur complète est affichée une seule fois.
+   La clé porte le scope `predict`, une expiration optionnelle (1 à 3650
+   jours), un compteur d'utilisations et une date de dernière utilisation.
+2. **Clé de bootstrap** définie dans `TENANT_API_KEYS` pour l'initialisation
+   ou les tests de déploiement.
+
+Exemple de clé de bootstrap :
 
 ```dotenv
 TENANT_API_KEYS={"<cle_partenaire>":"<tenant_id>"}
 ```
 
 La variable `API_KEY` reste la clé de service par défaut (tenant `default`).
+Une clé expirée renvoie `401` ; une clé sans scope `predict` renvoie `403`.
 
 Bonnes pratiques :
 
@@ -65,9 +75,19 @@ Bonnes pratiques :
     changement obligatoire à la connexion suivante.
 - Gestion des clés API du tenant (JWT admin) :
   - `GET /v2/api-keys` : liste des clés (préfixe, libellé, statut) ;
-  - `POST /v2/api-keys` : création d'une clé, valeur complète affichée une
-    seule fois ;
+  - `POST /v2/api-keys` : création avec `scopes`, `expires_in_days` optionnel,
+    valeur complète affichée une seule fois ;
   - `POST /v2/api-keys/<id>/revoke` : révocation immédiate d'une clé.
+- MFA TOTP : chaque utilisateur peut configurer un code à 6 chiffres depuis
+  son espace de sécurité. L'activation et la désactivation sont journalisées.
+  L'activation MFA est fortement recommandée pour les comptes administrateurs.
+- SSO OIDC : si `OIDC_ISSUER`, `OIDC_CLIENT_ID` et `OIDC_CLIENT_SECRET` sont
+  configurés, un bouton « SSO de l'entreprise » apparaît sur la connexion.
+  Le provisionnement automatique peut être limité par domaines autorisés et
+  des administrateurs peuvent être désignés par `OIDC_ADMIN_EMAILS`.
+- Audit : `GET /v2/audit-logs` accepte `action`, `resource_type`, `actor_id`,
+  `date_from`, `date_to`, `page` et `per_page`. L'export CSV reprend les
+  mêmes filtres via `GET /v2/audit-logs/export`.
 - Ne jamais transmettre de mot de passe en clair par chat, e-mail ou ticket.
   Utiliser un gestionnaire de mots de passe ou un coffre-fort.
 
@@ -103,6 +123,7 @@ Codes HTTP :
 | --- | --- |
 | `200` | Évaluation retournée (ou réponse idempotente en cache) |
 | `401` | Clé API manquante ou invalide |
+| `403` | Scope API insuffisant |
 | `409` | Conflit d'idempotence : même `transaction_id`, payload différent |
 | `422` | Payload invalide |
 | `429` | Limite de débit dépassée |
@@ -123,8 +144,12 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 
 - [ ] Stack déployée et `GET /system/health` renvoie `OK`.
 - [ ] Clé API du tenant créée et testée (`401` sans clé, `200` avec clé).
+- [ ] Scope `predict` vérifié et date d'expiration planifiée.
 - [ ] Comptes admin/user créés avec mots de passe temporaires et changement
   obligatoire à la première connexion.
+- [ ] MFA activée sur les comptes administrateurs ; SSO OIDC testé si activé.
+- [ ] Documentation interactive `GET /docs/` accessible en HTTPS.
+- [ ] Journal d'audit vérifié et export CSV testé.
 - [ ] Smoke test Postman exécuté (`docs/postman_collection.json`).
 - [ ] URL en HTTPS avec certificat valide.
 - [ ] Clé stockée dans un coffre-fort côté partenaire.
@@ -154,8 +179,12 @@ un payload différent avec le même identifiant renvoie `409 Conflict`.
 
 - Mots de passe utilisateurs hachés avec bcrypt (PostgreSQL).
 - JWT d'accès courts et refresh en cookie HttpOnly.
+- MFA TOTP par utilisateur et SSO OIDC avec validation state, nonce, audience
+  et signature du jeton d'identité.
 - Isolation multi-tenant par clé API et par `tenant_id`.
 - Rate limiting adossé à Redis.
+- Clés API avec scopes, expiration, révocation et statistiques d'usage.
+- Journal d'audit filtrable, paginé et exportable en CSV.
 - Aucune clé API ni donnée personnelle dans les logs.
 - Secrets uniquement dans `.env` ou un coffre-fort, jamais dans Git.
 

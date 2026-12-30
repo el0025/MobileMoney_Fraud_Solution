@@ -27,8 +27,8 @@ Prérequis : Docker Desktop.
    `docker compose up -d --build`
 3. Vérifier l'état :
    `docker compose ps`
-   puis `http://localhost/system/health`
-4. Ouvrir l'application : `http://localhost`
+   puis `https://localhost/system/health` (certificat auto-signé en local)
+4. Ouvrir l'application : `https://localhost`
 5. Créer ou réinitialiser les comptes locaux si nécessaire :
    `docker compose exec -it backend python scripts/seed_local_users.py --temporary`
    Les mots de passe sont saisis de façon masquée. `--temporary` impose leur
@@ -40,18 +40,28 @@ Prérequis : Docker Desktop.
 - `POST /predict` et `POST /v2/predict` : évaluation B2B (`X-API-Key`).
 - `POST /v2/cockpit/predict` : évaluation depuis le cockpit (JWT utilisateur).
 - `POST /v2/auth/change-password` : changement de mot de passe (JWT utilisateur).
+- `GET /v2/auth/mfa/status`, `POST /v2/auth/mfa/setup`, `enable`, `disable` :
+  authentification à deux facteurs TOTP (JWT utilisateur).
+- `GET /auth/oidc/status`, `GET /auth/oidc/login` et
+  `GET /auth/oidc/callback` : connexion SSO OIDC lorsque le fournisseur est
+  configuré.
 - `GET/POST /v2/users` : liste et création des utilisateurs du tenant (admin).
 - `PATCH /v2/users/<id>` : changement de rôle ou activation/désactivation
   (admin).
 - `POST /v2/users/<id>/reset-password` : réinitialisation du mot de passe avec
   mot de passe temporaire et changement obligatoire (admin).
 - `GET/POST /v2/api-keys` : liste et création des clés API du tenant (admin).
+- Les clés API portent des scopes (`predict`), une expiration optionnelle et
+  des compteurs d'usage (`usage_count`, `last_used_at`).
 - `POST /v2/api-keys/<id>/revoke` : révocation d'une clé API (admin).
+- `GET /v2/audit-logs` : journal d'audit filtrable et paginé (admin).
+- `GET /v2/audit-logs/export` : export CSV filtré du journal d'audit (admin).
 - `PATCH /v2/transactions/<transaction_id>/review` : qualification analyste
   (admin).
 - `GET /v2/transactions/review-queue` : file de revue manuelle (admin).
 - `GET /system/health` : supervision API, PostgreSQL et Redis.
-- `GET /openapi.json` : spécification OpenAPI.
+- `GET /openapi.json` : spécification OpenAPI 3.0.3.
+- `GET /docs/` : documentation interactive Swagger UI.
 
 ## Tests
 
@@ -62,10 +72,12 @@ Depuis la racine :
 ## Documentation
 
 - [OpenAPI](docs/openapi.json)
+- [Documentation interactive](https://localhost/docs) (`/docs`)
 - [Collection Postman](docs/postman_collection.json)
 - [Onboarding pilote](docs/PILOT_ONBOARDING.md)
 - [Guide Shadow Mode](docs/SHADOW_MODE_GUIDE.md)
 - [Performance](docs/PERFORMANCE.md)
+- [Secrets et HTTPS](docs/SECRETS.md)
 
 ## Sécurité
 
@@ -73,5 +85,9 @@ Depuis la racine :
 - Changement de mot de passe obligatoire à la première connexion
   (`must_change_password`).
 - JWT d'accès courts et refresh en cookie HttpOnly.
-- Clés API partenaires isolées par tenant, absentes du frontend.
-- Secrets lus depuis `.env`, fichier ignoré par Git.
+- MFA TOTP configurable par utilisateur et SSO OIDC pour les organisations.
+- Clés API partenaires isolées par tenant, avec scopes, expiration et
+  statistiques d'usage, absentes du frontend.
+- Audit filtrable, paginé et exportable en CSV.
+- HTTPS/TLS via Nginx, cookies `Secure` et secrets lus depuis `.env` ou des
+  fichiers montés (`*_FILE`) pour un coffre-fort.

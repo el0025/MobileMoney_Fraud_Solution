@@ -190,7 +190,7 @@ function HomePage() {
                 </Button>
                 <Button
                   component="a"
-                  href="/openapi.json"
+                  href="/docs/"
                   target="_blank"
                   rel="noopener noreferrer"
                   variant="outlined"

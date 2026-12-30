@@ -19,26 +19,23 @@ import {
 import apiClient from "./apiClient";
 import UsersPanel from "./UsersPanel";
 import ApiKeysPanel from "./ApiKeysPanel";
+import AuditLogsPanel from "./AuditLogsPanel";
 
 function AdminPage({ onLogout }) {
   const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
   const [reviewQueue, setReviewQueue] = useState([]);
-  const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [transactionsResponse, reviewResponse, logsResponse] =
-        await Promise.all([
-          apiClient.get("/v2/transactions", { params: { per_page: 50 } }),
-          apiClient.get("/v2/transactions/review-queue"),
-          apiClient.get("/v2/audit-logs", { params: { per_page: 50 } }),
-        ]);
+      const [transactionsResponse, reviewResponse] = await Promise.all([
+        apiClient.get("/v2/transactions", { params: { per_page: 50 } }),
+        apiClient.get("/v2/transactions/review-queue"),
+      ]);
       setTransactions(transactionsResponse.data.transactions || []);
       setReviewQueue(reviewResponse.data);
-      setAuditLogs(logsResponse.data.logs || []);
     } catch (error) {
       console.error("Erreur de chargement de l’administration :", error);
     } finally {
@@ -214,36 +211,7 @@ function AdminPage({ onLogout }) {
 
             <UsersPanel />
             <ApiKeysPanel />
-
-            <Card>
-              <CardContent>
-                <Typography sx={{ color: "#0F172A", fontWeight: 800, mb: 2 }}>
-                  Journal d’audit
-                </Typography>
-                {auditLogs.length === 0 ? (
-                  <Typography sx={{ color: "#64748B" }}>
-                    Aucun événement d’audit.
-                  </Typography>
-                ) : (
-                  <Stack spacing={1}>
-                    {auditLogs.map((entry) => (
-                      <Paper
-                        key={entry.id}
-                        elevation={0}
-                        sx={{ p: 1.5, border: "1px solid #E2E8F0" }}
-                      >
-                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                          {entry.action}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: "#64748B" }}>
-                          {entry.resource_type} {entry.resource_id} · {entry.created_at}
-                        </Typography>
-                      </Paper>
-                    ))}
-                  </Stack>
-                )}
-              </CardContent>
-            </Card>
+            <AuditLogsPanel />
           </Stack>
         )}
       </Container>

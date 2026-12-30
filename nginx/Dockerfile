@@ -10,5 +10,8 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM nginx:1.27-alpine
+RUN apk add --no-cache openssl
 COPY nginx/nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx/generate-dev-cert.sh /docker-entrypoint.d/40-generate-dev-cert.sh
+RUN chmod +x /docker-entrypoint.d/40-generate-dev-cert.sh
 COPY --from=build /app/frontend/build /usr/share/nginx/html

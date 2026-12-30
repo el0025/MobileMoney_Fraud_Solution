@@ -9,6 +9,13 @@ fire-and-forget, avec un timeout client strict de **150 ms**.
 Le résultat n'est pas utilisé pour bloquer la transaction pendant le pilote.
 Il sert uniquement à mesurer les performances et la qualité de détection.
 
+## Authentification et scopes
+
+Chaque appel utilise une clé API partenaire dans le header `X-API-Key`.
+La clé doit posséder le scope `predict` et ne jamais être exposée dans une
+application mobile, un frontend ou un journal applicatif. Une clé expirée
+est refusée (`401`) et une clé sans scope `predict` reçoit `403`.
+
 ## Idempotence
 
 Chaque tentative doit utiliser un `transaction_id` unique. Si le même identifiant
@@ -19,6 +26,7 @@ Si le payload diffère, le service renvoie **409 Conflict**.
 
 - `200` : décision retournée ;
 - `401` : clé API manquante ou invalide ;
+- `403` : scope API insuffisant ;
 - `409` : conflit d'idempotence ;
 - `422` : erreur de validation du payload ;
 - `429` : trop de requêtes.
@@ -26,7 +34,7 @@ Si le payload diffère, le service renvoie **409 Conflict**.
 ## Exemple cURL
 
 ```bash
-curl -X POST "http://localhost/predict" \
+curl -X POST "https://api.exemple-client.com/predict" \
   -H "X-API-Key: VOTRE_CLE" \
   -H "Content-Type: application/json" \
   -d '{
@@ -53,7 +61,7 @@ import requests
 def shadow_predict(payload):
     try:
         requests.post(
-            "http://localhost/predict",
+            "https://api.exemple-client.com/predict",
             headers={"X-API-Key": "VOTRE_CLE"},
             json=payload,
             timeout=0.150,
@@ -67,7 +75,7 @@ threading.Thread(target=shadow_predict, args=(payload,)).start()
 ## Exemple Node.js
 
 ```js
-fetch("http://localhost/predict", {
+fetch("https://api.exemple-client.com/predict", {
   method: "POST",
   headers: {
     "X-API-Key": "VOTRE_CLE",

@@ -8,12 +8,18 @@ import json
 import csv
 import io
 import hashlib
+import base64
+import hmac
 import secrets
+import struct
+import time
 import uuid
+import urllib.request
 from pathlib import Path
 import datetime
+from urllib.parse import quote, urlencode
 from flask_socketio import SocketIO
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify, send_file, session, redirect
 from api_v2 import create_predict_v2_blueprint
 from services.redis_velocity import RedisVelocityService
 from services.predict_evaluation import PredictV2Service
@@ -24,9 +30,20 @@ from functools import wraps
 import jwt
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from flask_swagger_ui import get_swaggerui_blueprint
 
 BASE_DIR = str(Path(__file__).resolve().parent)
-JWT_SECRET = os.getenv("JWT_SECRET")
+
+
+def _read_setting(name, default=None):
+    file_path = os.getenv(f"{name}_FILE")
+    if file_path:
+        return Path(file_path).read_text(encoding="utf-8").strip()
+    value = os.getenv(name)
+    return default if value is None else value
+
+
+JWT_SECRET = _read_setting("JWT_SECRET")
 
 if not JWT_SECRET:
     raise Exception("JWT_SECRET manquant dans .env")
@@ -140,6 +157,49 @@ def _password_strength_error(password):
     return None
 
 
+def _generate_totp_secret():
+    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+
+
+def _totp_code(secret, timestamp=None, step=30, digits=6):
+    try:
+        padded = secret + "=" * ((8 - len(secret) % 8) % 8)
+        key = base64.b32decode(padded)
+    except (TypeError, ValueError):
+        return None
+    counter = int((time.time() if timestamp is None else timestamp) // step)
+    digest = hmac.new(
+        key,
+        struct.pack(">Q", counter),
+        hashlib.sha1,
+    ).digest()
+    offset = digest[-1] & 0x0F
+    binary = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return str(binary % (10 ** digits)).zfill(digits)
+
+
+def _verify_totp(secret, code, window=1):
+    if not secret or not code:
+        return False
+    normalized = str(code).strip()
+    if len(normalized) != 6 or not normalized.isdigit():
+        return False
+    now = time.time()
+    for offset in range(-window, window + 1):
+        candidate = _totp_code(secret, now + offset * 30)
+        if candidate and hmac.compare_digest(candidate, normalized):
+            return True
+    return False
+
+
+def _totp_uri(secret, email, issuer="Fraude Mobile Money"):
+    label = quote(f"{issuer}:{email}")
+    return (
+        f"otpauth://totp/{label}?secret={secret}"
+        f"&issuer={quote(issuer)}&algorithm=SHA1&digits=6&period=30"
+    )
+
+
 def _build_user_tokens(user_record):
     now = datetime.datetime.now(datetime.UTC)
     common = {
@@ -226,13 +286,15 @@ def blacklist_token(token, reason="logout"):
     db.session.commit()
 
 
-API_KEY = os.getenv("API_KEY")
+API_KEY = _read_setting("API_KEY")
 if not API_KEY:
     raise Exception("API_KEY manquante dans .env")
 
 tenant_api_keys = {}
 try:
-    tenant_api_keys = json.loads(os.getenv("TENANT_API_KEYS", "{}") or "{}")
+    tenant_api_keys = json.loads(
+        _read_setting("TENANT_API_KEYS", "{}") or "{}"
+    )
 except json.JSONDecodeError:
     raise Exception("TENANT_API_KEYS doit être un objet JSON valide")
 tenant_api_keys.setdefault(API_KEY, "default")
@@ -248,13 +310,27 @@ def require_api_key(f):
         if not key:
             return jsonify({"error": "API key manquante"}), 401
 
-        tenant_id = tenant_api_keys.get(key)
-        if not tenant_id:
-            tenant_id = lookup_api_key_tenant(key)
-        if not tenant_id:
+        metadata = _resolve_api_key(key)
+        if not metadata:
             return jsonify({"error": "API key invalide"}), 401
+        if metadata.get("expired"):
+            return jsonify({"error": "API key expirée"}), 401
+        if "predict" not in metadata.get("scopes", set()):
+            return jsonify({"error": "Scope API insuffisant"}), 403
 
-        request.tenant_id = tenant_id
+        request.tenant_id = metadata["tenant_id"]
+        api_key_id = metadata.get("api_key_id")
+        if api_key_id is not None:
+            db.session.query(ApiKey).filter_by(id=api_key_id).update(
+                {
+                    ApiKey.usage_count: (
+                        db.func.coalesce(ApiKey.usage_count, 0) + 1
+                    ),
+                    ApiKey.last_used_at: _utcnow_naive(),
+                },
+                synchronize_session=False,
+            )
+            db.session.commit()
 
         return f(*args, **kwargs)
 
@@ -265,10 +341,22 @@ def require_api_key(f):
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = _read_setting("DATABASE_URL")
 if not DATABASE_URL:
     raise Exception("DATABASE_URL manquant dans .env")
 app = Flask(__name__)
+app.secret_key = JWT_SECRET
+app.config["SESSION_COOKIE_SECURE"] = COOKIE_SECURE
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.register_blueprint(
+    get_swaggerui_blueprint(
+        "/docs",
+        "/openapi.json",
+        config={"app_name": "API Détection de Fraude Mobile Money"},
+    ),
+    url_prefix="/docs",
+)
 redis_velocity_service = RedisVelocityService()
 
 
@@ -276,7 +364,7 @@ limiter = Limiter(
     get_remote_address,
     app=app,
     default_limits=["200 per day", "50 per hour"],
-    storage_uri=os.getenv("REDIS_URL") or "memory://"
+    storage_uri=_read_setting("REDIS_URL") or "memory://"
 )
 
 FRONTEND_URL = os.getenv("FRONTEND_URL")
@@ -389,6 +477,8 @@ class User(db.Model):
         default=False,
     )
     token_version = db.Column(db.Integer, nullable=False, default=0)
+    mfa_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    mfa_secret = db.Column(db.String(64), nullable=True)
     role = db.Column(db.String(32), nullable=False, default="user")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(
@@ -417,6 +507,13 @@ class ApiKey(db.Model):
     )
     key_hash = db.Column(db.String(128), unique=True, nullable=False)
     label = db.Column(db.String(120), nullable=False, default="default")
+    scopes = db.Column(
+        db.JSON,
+        nullable=False,
+        default=lambda: ["predict"],
+    )
+    expires_at = db.Column(db.DateTime, nullable=True)
+    usage_count = db.Column(db.Integer, nullable=False, default=0)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(
         db.DateTime,
@@ -538,6 +635,9 @@ def _api_key_public(api_key):
         "tenant_id": api_key.tenant_id,
         "key_prefix": api_key.key_prefix,
         "label": api_key.label,
+        "scopes": _api_key_scopes(api_key),
+        "expires_at": api_key.expires_at,
+        "usage_count": int(api_key.usage_count or 0),
         "is_active": api_key.is_active,
         "created_at": api_key.created_at,
         "last_used_at": api_key.last_used_at,
@@ -550,6 +650,29 @@ _api_key_tenant_cache = {}
 
 def _hash_api_key(key):
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+ALLOWED_API_KEY_SCOPES = {"predict"}
+
+
+def _utcnow_naive():
+    return datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+
+
+def _api_key_scopes(api_key):
+    scopes = api_key.scopes
+    if scopes is None:
+        return ["predict"]
+    if not isinstance(scopes, list):
+        return []
+    return [str(scope) for scope in scopes]
+
+
+def _api_key_is_expired(api_key):
+    return (
+        api_key.expires_at is not None
+        and api_key.expires_at <= _utcnow_naive()
+    )
 
 
 def sync_api_keys_from_env():
@@ -575,9 +698,21 @@ def sync_api_keys_from_env():
     db.session.commit()
 
 
-def lookup_api_key_tenant(key):
+def _resolve_api_key(key):
+    env_tenant = tenant_api_keys.get(key)
+    if env_tenant:
+        return {
+            "tenant_id": env_tenant,
+            "scopes": set(ALLOWED_API_KEY_SCOPES),
+            "api_key_id": None,
+            "expires_at": None,
+        }
+
     cached = _api_key_tenant_cache.get(key)
     if cached:
+        expires_at = cached.get("expires_at")
+        if expires_at is not None and expires_at <= _utcnow_naive():
+            return {"expired": True}
         return cached
 
     api_key = ApiKey.query.filter_by(
@@ -586,13 +721,26 @@ def lookup_api_key_tenant(key):
     ).first()
     if api_key is None:
         return None
+    if _api_key_is_expired(api_key):
+        return {"expired": True}
 
     tenant = db.session.get(Tenant, api_key.tenant_id)
     tenant_slug = tenant.slug if tenant else "default"
-    api_key.last_used_at = datetime.datetime.now(datetime.UTC)
-    db.session.commit()
-    _api_key_tenant_cache[key] = tenant_slug
-    return tenant_slug
+    metadata = {
+        "tenant_id": tenant_slug,
+        "scopes": set(_api_key_scopes(api_key)),
+        "api_key_id": api_key.id,
+        "expires_at": api_key.expires_at,
+    }
+    _api_key_tenant_cache[key] = metadata
+    return metadata
+
+
+def lookup_api_key_tenant(key):
+    metadata = _resolve_api_key(key)
+    if not metadata or metadata.get("expired"):
+        return None
+    return metadata["tenant_id"]
 
 
 @app.route('/v2/transactions/<transaction_id>/review', methods=['PATCH'])
@@ -840,6 +988,84 @@ def v2_transactions_export():
     )
 
 
+def _parse_filter_datetime(value):
+    try:
+        parsed = datetime.datetime.fromisoformat(
+            str(value).replace("Z", "+00:00")
+        )
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(datetime.UTC).replace(tzinfo=None)
+    return parsed
+
+
+def _audit_log_query_for_request():
+    tenant_id = _user_tenant_id(request.user)
+    query = AuditLog.query.filter_by(tenant_id=tenant_id)
+
+    action = request.args.get("action")
+    resource_type = request.args.get("resource_type")
+    actor_id = request.args.get("actor_id")
+    if action:
+        query = query.filter_by(action=action)
+    if resource_type:
+        query = query.filter_by(resource_type=resource_type)
+    if actor_id:
+        try:
+            query = query.filter_by(actor_id=int(actor_id))
+        except (TypeError, ValueError):
+            return None, (jsonify({"error": "actor_id invalide"}), 400)
+
+    date_from = request.args.get("date_from")
+    date_to = request.args.get("date_to")
+    if date_from:
+        parsed_from = _parse_filter_datetime(date_from)
+        if parsed_from is None:
+            return None, (jsonify({"error": "date_from invalide"}), 400)
+        query = query.filter(AuditLog.created_at >= parsed_from)
+    if date_to:
+        parsed_to = _parse_filter_datetime(date_to)
+        if parsed_to is None:
+            return None, (jsonify({"error": "date_to invalide"}), 400)
+        if len(str(date_to)) == 10:
+            parsed_to = (
+                parsed_to
+                + datetime.timedelta(days=1)
+                - datetime.timedelta(microseconds=1)
+            )
+        query = query.filter(AuditLog.created_at <= parsed_to)
+    return query, None
+
+
+def _actor_email_map(entries):
+    actor_ids = {
+        entry.actor_id
+        for entry in entries
+        if entry.actor_id is not None
+    }
+    if not actor_ids:
+        return {}
+    return {
+        user.id: user.email
+        for user in User.query.filter(User.id.in_(actor_ids)).all()
+    }
+
+
+def _audit_entry_payload(entry, actor_emails):
+    return {
+        "id": entry.id,
+        "tenant_id": entry.tenant_id,
+        "actor_id": entry.actor_id,
+        "actor_email": actor_emails.get(entry.actor_id),
+        "action": entry.action,
+        "resource_type": entry.resource_type,
+        "resource_id": entry.resource_id,
+        "metadata": entry.metadata_json,
+        "created_at": entry.created_at,
+    }
+
+
 @app.route('/v2/audit-logs', methods=['GET'])
 @require_token
 @require_admin
@@ -849,36 +1075,75 @@ def v2_audit_logs():
     page = max(1, page)
     per_page = min(max(1, per_page), 200)
 
-    tenant_id = _user_tenant_id(request.user)
-    query = AuditLog.query.filter_by(tenant_id=tenant_id)
+    query, error = _audit_log_query_for_request()
+    if error is not None:
+        return error
     total = query.count()
     entries = (
         query.order_by(AuditLog.created_at.desc())
         .paginate(page=page, per_page=per_page, error_out=False)
         .items
     )
+    actor_emails = _actor_email_map(entries)
+    pages = (total + per_page - 1) // per_page if total else 0
     return jsonify(
         {
             "logs": [
-                {
-                    "id": entry.id,
-                    "tenant_id": entry.tenant_id,
-                    "actor_id": entry.actor_id,
-                    "action": entry.action,
-                    "resource_type": entry.resource_type,
-                    "resource_id": entry.resource_id,
-                    "metadata": entry.metadata_json,
-                    "created_at": entry.created_at,
-                }
+                _audit_entry_payload(entry, actor_emails)
                 for entry in entries
             ],
             "pagination": {
                 "page": page,
                 "per_page": per_page,
                 "total": total,
+                "pages": pages,
             },
         }
     ), 200
+
+
+@app.route('/v2/audit-logs/export', methods=['GET'])
+@require_token
+@require_admin
+def v2_audit_logs_export():
+    query, error = _audit_log_query_for_request()
+    if error is not None:
+        return error
+    entries = query.order_by(AuditLog.created_at.desc()).all()
+    actor_emails = _actor_email_map(entries)
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "created_at",
+            "action",
+            "actor_id",
+            "actor_email",
+            "resource_type",
+            "resource_id",
+            "metadata",
+        ]
+    )
+    for entry in entries:
+        writer.writerow(
+            [
+                entry.created_at,
+                entry.action,
+                entry.actor_id,
+                actor_emails.get(entry.actor_id, ""),
+                entry.resource_type,
+                entry.resource_id,
+                json.dumps(entry.metadata_json or {}, ensure_ascii=False),
+            ]
+        )
+    payload = io.BytesIO(output.getvalue().encode("utf-8"))
+    return send_file(
+        payload,
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name="audit_logs.csv",
+    )
 
 
 @app.route('/v2/users', methods=['GET'])
@@ -1017,6 +1282,36 @@ def create_api_key():
     label = str(data.get("label") or "default").strip()[:120] or "default"
     tenant_id = _user_tenant_id(request.user)
 
+    raw_scopes = data.get("scopes", ["predict"])
+    if not isinstance(raw_scopes, list) or not raw_scopes:
+        return jsonify({"error": "scopes doit être une liste non vide"}), 400
+    scopes = []
+    for scope in raw_scopes:
+        if not isinstance(scope, str) or scope not in ALLOWED_API_KEY_SCOPES:
+            return jsonify({"error": "scope invalide"}), 400
+        if scope not in scopes:
+            scopes.append(scope)
+
+    expires_in_days = data.get("expires_in_days")
+    expires_at = None
+    if expires_in_days is not None:
+        if (
+            isinstance(expires_in_days, bool)
+            or not isinstance(expires_in_days, int)
+            or not 1 <= expires_in_days <= 3650
+        ):
+            return jsonify(
+                {
+                    "error": (
+                        "expires_in_days doit être un entier "
+                        "entre 1 et 3650"
+                    )
+                }
+            ), 400
+        expires_at = _utcnow_naive() + datetime.timedelta(
+            days=expires_in_days
+        )
+
     raw_key = None
     for _ in range(5):
         candidate = "sk_" + secrets.token_urlsafe(24)
@@ -1031,6 +1326,9 @@ def create_api_key():
         key_prefix=raw_key[:16],
         key_hash=_hash_api_key(raw_key),
         label=label,
+        scopes=scopes,
+        expires_at=expires_at,
+        usage_count=0,
         is_active=True,
     )
     db.session.add(api_key)
@@ -1042,7 +1340,12 @@ def create_api_key():
         actor_id=_actor_id(request.user),
         resource_type="api_key",
         resource_id=str(api_key.id),
-        metadata={"label": label, "key_prefix": api_key.key_prefix},
+        metadata={
+            "label": label,
+            "key_prefix": api_key.key_prefix,
+            "scopes": scopes,
+            "expires_in_days": expires_in_days,
+        },
     )
     payload = _api_key_public(api_key)
     payload["api_key"] = raw_key
@@ -1059,7 +1362,7 @@ def revoke_api_key(key_id):
         return jsonify({"error": "Clé API introuvable"}), 404
     if api_key.is_active:
         api_key.is_active = False
-        api_key.revoked_at = datetime.datetime.now(datetime.UTC)
+        api_key.revoked_at = _utcnow_naive()
         db.session.commit()
         _api_key_tenant_cache.clear()
         audit_event(
@@ -1221,6 +1524,271 @@ def register():
         return jsonify({"error": "Email déjà utilisé"}), 400
     
 
+_OIDC_DISCOVERY_CACHE = {}
+
+
+def _oidc_config():
+    issuer = _read_setting("OIDC_ISSUER")
+    client_id = _read_setting("OIDC_CLIENT_ID")
+    client_secret = _read_setting("OIDC_CLIENT_SECRET")
+    if not (issuer and client_id and client_secret):
+        return None
+    redirect_uri = _read_setting("OIDC_REDIRECT_URI") or (
+        FRONTEND_URL.rstrip("/") + "/auth/oidc/callback"
+    )
+    admin_emails = {
+        email.strip().lower()
+        for email in (_read_setting("OIDC_ADMIN_EMAILS", "") or "").split(",")
+        if email.strip()
+    }
+    allowed_domains = {
+        domain.strip().lower()
+        for domain in (
+            _read_setting("OIDC_ALLOWED_DOMAINS", "") or ""
+        ).split(",")
+        if domain.strip()
+    }
+    return {
+        "issuer": issuer.rstrip("/"),
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "redirect_uri": redirect_uri,
+        "scopes": _read_setting("OIDC_SCOPES", "openid email profile"),
+        "admin_emails": admin_emails,
+        "allowed_domains": allowed_domains,
+        "tenant_slug": (
+            _read_setting("OIDC_DEFAULT_TENANT_SLUG", "default")
+            or "default"
+        ),
+        "auto_provision": (
+            _read_setting("OIDC_AUTO_PROVISION", "true") or "true"
+        ).lower()
+        == "true",
+    }
+
+
+def _fetch_oidc_discovery(issuer):
+    now = time.time()
+    cached = _OIDC_DISCOVERY_CACHE.get(issuer)
+    if cached and now - cached["fetched_at"] < 3600:
+        return cached["document"]
+    url = issuer.rstrip("/") + "/.well-known/openid-configuration"
+    with urllib.request.urlopen(url, timeout=5) as response:
+        document = json.loads(response.read().decode("utf-8"))
+    required = (
+        "authorization_endpoint",
+        "token_endpoint",
+        "jwks_uri",
+        "issuer",
+    )
+    if not all(document.get(key) for key in required):
+        raise ValueError("Document OIDC incomplet")
+    _OIDC_DISCOVERY_CACHE[issuer] = {
+        "fetched_at": now,
+        "document": document,
+    }
+    return document
+
+
+def _tenant_for_slug(slug):
+    tenant = Tenant.query.filter_by(slug=slug).first()
+    if tenant is None:
+        tenant = Tenant(slug=slug, name=slug)
+        db.session.add(tenant)
+        db.session.commit()
+    return tenant
+
+
+def _provision_oidc_user(claims, config):
+    email = (
+        claims.get("email") or claims.get("preferred_username") or ""
+    ).strip().lower()
+    if not email or "@" not in email:
+        raise ValueError("Email OIDC absent")
+    domain = email.rsplit("@", 1)[1]
+    if config["allowed_domains"] and domain not in config["allowed_domains"]:
+        raise PermissionError("Domaine email non autorisé")
+
+    user = User.query.filter_by(email=email).first()
+    if user is not None:
+        if not user.is_active:
+            raise PermissionError("Compte désactivé")
+        return user
+    if not config["auto_provision"]:
+        raise PermissionError("Compte non provisionné")
+
+    tenant = _tenant_for_slug(config["tenant_slug"])
+    role = "admin" if email in config["admin_emails"] else "user"
+    random_password = secrets.token_urlsafe(32)
+    user = User(
+        tenant_id=tenant.id,
+        email=email,
+        password_hash=bcrypt.hashpw(
+            random_password.encode("utf-8"),
+            bcrypt.gensalt(),
+        ).decode("utf-8"),
+        role=role,
+        must_change_password=False,
+        mfa_enabled=False,
+    )
+    db.session.add(user)
+    db.session.commit()
+    audit_event(
+        "user.oidc_provisioned",
+        tenant_id=tenant.id,
+        resource_type="user",
+        resource_id=str(user.id),
+        metadata={"role": role},
+    )
+    return user
+
+
+@app.route('/auth/oidc/status', methods=['GET'])
+def oidc_status():
+    return jsonify({"enabled": _oidc_config() is not None}), 200
+
+
+@app.route('/auth/oidc/login', methods=['GET'])
+def oidc_login():
+    config = _oidc_config()
+    if config is None:
+        return jsonify({"error": "SSO OIDC non configuré"}), 503
+    try:
+        discovery = _fetch_oidc_discovery(config["issuer"])
+    except Exception:
+        return jsonify({"error": "Fournisseur OIDC indisponible"}), 502
+
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    session["oidc_state"] = state
+    session["oidc_nonce"] = nonce
+    params = urlencode(
+        {
+            "response_type": "code",
+            "client_id": config["client_id"],
+            "redirect_uri": config["redirect_uri"],
+            "scope": config["scopes"],
+            "state": state,
+            "nonce": nonce,
+        }
+    )
+    separator = (
+        "&" if "?" in discovery["authorization_endpoint"] else "?"
+    )
+    return redirect(discovery["authorization_endpoint"] + separator + params)
+
+
+@app.route('/auth/oidc/callback', methods=['GET'])
+def oidc_callback():
+    config = _oidc_config()
+    if config is None:
+        return jsonify({"error": "SSO OIDC non configuré"}), 503
+
+    oidc_error = request.args.get("error")
+    if oidc_error:
+        return redirect(
+            FRONTEND_URL.rstrip("/")
+            + "/login?oidc_error="
+            + quote(oidc_error)
+        )
+
+    state = request.args.get("state")
+    expected_state = session.pop("oidc_state", None)
+    expected_nonce = session.pop("oidc_nonce", None)
+    if (
+        not state
+        or not expected_state
+        or not hmac.compare_digest(state, expected_state)
+    ):
+        return jsonify({"error": "state OIDC invalide"}), 400
+
+    code = request.args.get("code")
+    if not code:
+        return jsonify({"error": "code OIDC manquant"}), 400
+
+    try:
+        discovery = _fetch_oidc_discovery(config["issuer"])
+        token_payload = urlencode(
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": config["redirect_uri"],
+                "client_id": config["client_id"],
+                "client_secret": config["client_secret"],
+            }
+        ).encode("utf-8")
+        token_request = urllib.request.Request(
+            discovery["token_endpoint"],
+            data=token_payload,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(token_request, timeout=10) as response:
+            token_response = json.loads(
+                response.read().decode("utf-8")
+            )
+        id_token = token_response.get("id_token")
+        if not id_token:
+            raise ValueError("id_token absent")
+
+        jwk_client = jwt.PyJWKClient(
+            discovery["jwks_uri"],
+            cache_keys=True,
+        )
+        signing_key = jwk_client.get_signing_key_from_jwt(id_token)
+        allowed_algorithms = [
+            algorithm
+            for algorithm in discovery.get(
+                "id_token_signing_alg_values_supported",
+                ["RS256"],
+            )
+            if isinstance(algorithm, str)
+            and algorithm.startswith(("RS", "ES", "PS"))
+        ] or ["RS256"]
+        claims = jwt.decode(
+            id_token,
+            signing_key.key,
+            algorithms=allowed_algorithms,
+            audience=config["client_id"],
+            issuer=discovery.get("issuer", config["issuer"]),
+        )
+        token_nonce = claims.get("nonce")
+        if (
+            not expected_nonce
+            or not token_nonce
+            or not hmac.compare_digest(str(token_nonce), expected_nonce)
+        ):
+            raise ValueError("nonce OIDC invalide")
+
+        user_record = _provision_oidc_user(claims, config)
+    except PermissionError as exc:
+        return redirect(
+            FRONTEND_URL.rstrip("/")
+            + "/login?oidc_error="
+            + quote(str(exc))
+        )
+    except Exception as exc:
+        logging.warning("[OIDC] callback failed: %s", exc)
+        return redirect(
+            FRONTEND_URL.rstrip("/")
+            + "/login?oidc_error=oidc_failed"
+        )
+
+    _access_token, refresh_token = _build_user_tokens(user_record)
+    response = redirect(
+        FRONTEND_URL.rstrip("/") + "/login?oidc=1"
+    )
+    response = _set_refresh_cookie(response, refresh_token)
+    logging.info(
+        "[SECURITY] OIDC login user_id=%s",
+        user_record.id,
+    )
+    return response
+
+
 @app.route('/login', methods=['POST'])
 @limiter.limit("5 per minute")
 def login():
@@ -1239,6 +1807,26 @@ def login():
         role = user_record.role
 
         if bcrypt.checkpw(password.encode(), stored_password.encode("utf-8")):
+            if user_record.mfa_enabled:
+                now = datetime.datetime.now(datetime.UTC)
+                mfa_token = jwt.encode(
+                    {
+                        "type": "mfa",
+                        "sub": str(user_record.id),
+                        "email": user_record.email,
+                        "jti": str(uuid.uuid4()),
+                        "exp": now + datetime.timedelta(minutes=5),
+                    },
+                    JWT_SECRET,
+                    algorithm="HS256",
+                )
+                return jsonify(
+                    {
+                        "mfa_required": True,
+                        "mfa_token": mfa_token,
+                        "message": "Code de vérification requis",
+                    }
+                ), 200
 
             now = datetime.datetime.now(datetime.UTC)
             user_record.last_login_at = now
@@ -1263,6 +1851,172 @@ def login():
     logging.warning("[LOGIN FAILED] user=%s", _pseudonymize_email(email))
 
     return jsonify({"error": "Email ou mot de passe incorrect"}), 401
+
+@app.route('/login/mfa', methods=['POST'])
+@limiter.limit("10 per minute")
+def login_mfa():
+    data = request.get_json(silent=True) or {}
+    mfa_token = data.get("mfa_token")
+    code = data.get("code")
+
+    if not mfa_token or not code:
+        return jsonify({"error": "mfa_token et code requis"}), 400
+    if is_token_blacklisted(mfa_token):
+        return jsonify({"error": "Jeton MFA invalide"}), 401
+
+    try:
+        decoded = jwt.decode(
+            mfa_token,
+            JWT_SECRET,
+            algorithms=["HS256"],
+        )
+    except jwt.ExpiredSignatureError:
+        return jsonify({"error": "Jeton MFA expiré"}), 401
+    except jwt.InvalidTokenError:
+        return jsonify({"error": "Jeton MFA invalide"}), 401
+
+    if decoded.get("type") != "mfa":
+        return jsonify({"error": "Jeton MFA invalide"}), 401
+
+    user_record = _current_user_record(decoded)
+    if (
+        user_record is None
+        or not user_record.is_active
+        or not user_record.mfa_enabled
+    ):
+        return jsonify({"error": "Jeton MFA invalide"}), 401
+
+    if not _verify_totp(user_record.mfa_secret, code):
+        return jsonify({"error": "Code MFA invalide"}), 401
+
+    blacklist_token(mfa_token, reason="mfa_used")
+    user_record.last_login_at = datetime.datetime.now(datetime.UTC)
+    db.session.commit()
+
+    access_token, refresh_token = _build_user_tokens(user_record)
+    must_change_password = bool(user_record.must_change_password)
+    response = jsonify(
+        {
+            "message": "Login réussi",
+            "access_token": access_token,
+            "must_change_password": must_change_password,
+            "user": {
+                "email": user_record.email,
+                "role": user_record.role,
+                "must_change_password": must_change_password,
+            },
+        }
+    )
+    response = _set_refresh_cookie(response, refresh_token)
+    logging.info(
+        "[SECURITY] MFA login user_id=%s",
+        user_record.id,
+    )
+    return response, 200
+
+
+def _current_user_record(user_claims):
+    user_record = None
+    if user_claims.get("sub"):
+        try:
+            user_record = db.session.get(User, int(user_claims["sub"]))
+        except (TypeError, ValueError):
+            user_record = None
+    if user_record is None:
+        user_record = User.query.filter_by(
+            email=user_claims.get("email")
+        ).first()
+    return user_record
+
+
+@app.route('/v2/auth/mfa/status', methods=['GET'])
+@require_token
+def mfa_status():
+    user_record = _current_user_record(request.user)
+    if user_record is None:
+        return jsonify({"error": "Utilisateur introuvable"}), 404
+    return jsonify({"mfa_enabled": bool(user_record.mfa_enabled)}), 200
+
+
+@app.route('/v2/auth/mfa/setup', methods=['POST'])
+@require_token
+def mfa_setup():
+    user_record = _current_user_record(request.user)
+    if user_record is None:
+        return jsonify({"error": "Utilisateur introuvable"}), 404
+    if user_record.mfa_enabled:
+        return jsonify({"error": "MFA déjà activée"}), 400
+
+    secret = _generate_totp_secret()
+    user_record.mfa_secret = secret
+    db.session.commit()
+    return jsonify(
+        {
+            "secret": secret,
+            "otpauth_uri": _totp_uri(secret, user_record.email),
+            "mfa_enabled": False,
+        }
+    ), 200
+
+
+@app.route('/v2/auth/mfa/enable', methods=['POST'])
+@require_token
+def mfa_enable():
+    data = request.get_json(silent=True) or {}
+    code = data.get("code")
+    user_record = _current_user_record(request.user)
+    if user_record is None:
+        return jsonify({"error": "Utilisateur introuvable"}), 404
+    if user_record.mfa_enabled:
+        return jsonify({"error": "MFA déjà activée"}), 400
+    if not user_record.mfa_secret:
+        return jsonify({"error": "Configuration MFA absente"}), 400
+    if not _verify_totp(user_record.mfa_secret, code):
+        return jsonify({"error": "Code MFA invalide"}), 401
+
+    user_record.mfa_enabled = True
+    db.session.commit()
+    audit_event(
+        "user.mfa_enabled",
+        tenant_id=user_record.tenant_id,
+        actor_id=user_record.id,
+        resource_type="user",
+        resource_id=str(user_record.id),
+    )
+    return jsonify({"message": "MFA activée", "mfa_enabled": True}), 200
+
+
+@app.route('/v2/auth/mfa/disable', methods=['POST'])
+@require_token
+def mfa_disable():
+    data = request.get_json(silent=True) or {}
+    code = data.get("code")
+    current_password = data.get("current_password")
+    user_record = _current_user_record(request.user)
+    if user_record is None:
+        return jsonify({"error": "Utilisateur introuvable"}), 404
+    if not user_record.mfa_enabled:
+        return jsonify({"error": "MFA déjà désactivée"}), 400
+    if not current_password or not bcrypt.checkpw(
+        current_password.encode("utf-8"),
+        user_record.password_hash.encode("utf-8"),
+    ):
+        return jsonify({"error": "Mot de passe actuel incorrect"}), 401
+    if not _verify_totp(user_record.mfa_secret, code):
+        return jsonify({"error": "Code MFA invalide"}), 401
+
+    user_record.mfa_enabled = False
+    user_record.mfa_secret = None
+    db.session.commit()
+    audit_event(
+        "user.mfa_disabled",
+        tenant_id=user_record.tenant_id,
+        actor_id=user_record.id,
+        resource_type="user",
+        resource_id=str(user_record.id),
+    )
+    return jsonify({"message": "MFA désactivée", "mfa_enabled": False}), 200
+
 
 @app.route('/v2/auth/change-password', methods=['POST'])
 @require_token
