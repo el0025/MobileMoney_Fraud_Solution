@@ -62,8 +62,12 @@ services:
       TENANT_API_KEYS_FILE: /run/secrets/tenant_api_keys
       COOKIE_SECURE: "true"
       LOG_LEVEL: INFO
-    volumes:
-      - ${APP_SECRETS_DIR:?APP_SECRETS_DIR doit être défini}:/run/secrets:ro
+    secrets:
+      - database_url
+      - redis_url
+      - jwt_secret
+      - api_key
+      - tenant_api_keys
     depends_on:
       db:
         condition: service_healthy
@@ -109,6 +113,16 @@ secrets:
     file: ${POSTGRES_PASSWORD_FILE_PATH:?POSTGRES_PASSWORD_FILE_PATH doit être défini}
   redis_password:
     file: ${REDIS_PASSWORD_FILE_PATH:?REDIS_PASSWORD_FILE_PATH doit être défini}
+  database_url:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR doit être défini}/database_url
+  redis_url:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR doit être défini}/redis_url
+  jwt_secret:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR doit être défini}/jwt_secret
+  api_key:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR doit être défini}/api_key
+  tenant_api_keys:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR doit être défini}/tenant_api_keys
 
 volumes:
   postgres_data_prod:

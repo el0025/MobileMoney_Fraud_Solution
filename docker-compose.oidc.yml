@@ -1,0 +1,10 @@
+services:
+  backend:
+    environment:
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+    secrets:
+      - oidc_client_secret
+
+secrets:
+  oidc_client_secret:
+    file: ${APP_SECRETS_DIR:?APP_SECRETS_DIR doit être défini}/oidc_client_secret

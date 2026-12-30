@@ -34,7 +34,9 @@ production.
 
 Créer un répertoire `secrets/` exclu par Git. Sur Linux, limiter les
 permissions à l'utilisateur d'exploitation (`0700` pour le répertoire et
-`0600` pour les fichiers). Les fichiers peuvent être écrits par un agent de
+`0600` pour les fichiers). Docker Compose monte chaque fichier individuellement
+dans `/run/secrets` avec une permission de lecture compatible avec le
+conteneur concerné. Les fichiers peuvent être écrits par un agent de
 coffre-fort ou par la plateforme d'orchestration.
 
 Fichiers requis :
@@ -72,6 +74,15 @@ Copy-Item .env.production.example .env.production
 
 ```powershell
 docker compose -f docker-compose.prod.yml `
+  --env-file .env.production up -d --build
+```
+
+Si le SSO OIDC est activé, ajouter le fichier Compose complémentaire :
+
+```powershell
+docker compose `
+  -f docker-compose.prod.yml `
+  -f docker-compose.oidc.yml `
   --env-file .env.production up -d --build
 ```
 

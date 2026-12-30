@@ -103,6 +103,20 @@ Le backend lit ces valeurs via `DATABASE_URL_FILE`, `REDIS_URL_FILE`,
 `OIDC_CLIENT_SECRET_FILE`. Redis est lancé avec un mot de passe obligatoire et
 PostgreSQL lit `POSTGRES_PASSWORD_FILE`.
 
+Les fichiers restent en `0600` sur l'hôte. Docker Compose les projette
+individuellement dans `/run/secrets` avec les permissions de lecture adaptées
+au conteneur, sans monter tout le répertoire hôte. Le backend non-root peut
+donc lire uniquement les secrets qui lui sont attribués.
+
+Si le SSO OIDC est activé, ajouter le fichier Compose complémentaire :
+
+```powershell
+docker compose `
+  -f docker-compose.prod.yml `
+  -f docker-compose.oidc.yml `
+  --env-file .env.production up -d --build
+```
+
 Le conteneur backend s'exécute avec un utilisateur système non privilégié. Les
 ports PostgreSQL et Redis ne sont pas publiés hors du réseau Docker.
 
