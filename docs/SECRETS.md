@@ -48,8 +48,19 @@ FRONTEND_URL=https://api.exemple-client.com
 ## HTTPS
 
 - Nginx écoute sur `443` avec TLS 1.2/1.3 et redirige `80` vers `443`.
-- En local, un certificat auto-signé est généré automatiquement s'il n'existe
-  pas dans `/etc/nginx/certs`.
+- En local, le conteneur génère une autorité de développement dédiée et un
+  certificat serveur `localhost` de 90 jours. Le certificat serveur porte
+  `CA:FALSE` et les extensions `serverAuth` et `subjectAltName`.
+- Installer une seule fois le certificat public de l'autorité locale dans le
+  magasin utilisateur Windows, puis redémarrer Chrome :
+
+```powershell
+.\scripts\install-local-ca.ps1
+```
+
+- La clé privée de l'autorité reste dans le volume Docker local et n'est
+  jamais versionnée. Le script `install-local-ca.ps1 -ExportOnly` permet
+  uniquement d'exporter le certificat public.
 - En production, monter les certificats réels :
 
 ```yaml
@@ -60,8 +71,9 @@ FRONTEND_URL=https://api.exemple-client.com
 ```
 
 - `COOKIE_SECURE=true` est obligatoire derrière HTTPS.
-- En production, remplacer le certificat auto-signé par un certificat émis
-  par une autorité reconnue et monter les fichiers privés en lecture seule.
+- En production, monter uniquement des certificats émis par une autorité
+  reconnue. Le mode `external` refuse de démarrer si `fullchain.pem` ou
+  `privkey.pem` est absent : aucun certificat local n'est généré.
 - Ne jamais placer `OIDC_CLIENT_SECRET`, une clé API ou un mot de passe dans
   une variable de build frontend.
 - HSTS (`Strict-Transport-Security`) peut être ajouté au proxy ou au load

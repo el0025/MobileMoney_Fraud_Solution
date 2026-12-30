@@ -50,6 +50,8 @@ services:
     build:
       context: .
       dockerfile: nginx/Dockerfile
+    environment:
+      DEV_CERT_MODE: local
     depends_on:
       - backend
     ports:

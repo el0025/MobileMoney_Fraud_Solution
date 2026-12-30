@@ -27,8 +27,11 @@ Prérequis : Docker Desktop.
    `docker compose up -d --build`
 3. Vérifier l'état :
    `docker compose ps`
-   puis `https://localhost/system/health` (certificat auto-signé en local)
+   puis `https://localhost/system/health`
 4. Ouvrir l'application : `https://localhost`
+   Pour supprimer l'avertissement Chrome en développement, installer une seule
+   fois l'autorité locale dans le magasin utilisateur Windows :
+   `.\scripts\install-local-ca.ps1`, puis redémarrer complètement Chrome.
 5. Créer ou réinitialiser les comptes locaux si nécessaire :
    `docker compose exec -it backend python scripts/seed_local_users.py --temporary`
    Les mots de passe sont saisis de façon masquée. `--temporary` impose leur

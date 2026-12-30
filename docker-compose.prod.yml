@@ -92,6 +92,8 @@ services:
     build:
       context: .
       dockerfile: nginx/Dockerfile
+    environment:
+      DEV_CERT_MODE: external
     restart: unless-stopped
     depends_on:
       backend:
