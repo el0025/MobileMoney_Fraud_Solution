@@ -6,10 +6,14 @@ import {
   Button,
   Card,
   CardContent,
+  IconButton,
+  InputAdornment,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
+import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import apiClient from "./apiClient";
 import authService from "./authService";
 
@@ -43,6 +47,49 @@ function validatePassword(password) {
   return null;
 }
 
+function PasswordField({
+  label,
+  value,
+  onChange,
+  autoComplete,
+}) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <TextField
+      label={label}
+      type={visible ? "text" : "password"}
+      value={value}
+      onChange={onChange}
+      fullWidth
+      required
+      autoComplete={autoComplete}
+      sx={FIELD_SX}
+      InputProps={{
+        endAdornment: (
+          <InputAdornment position="end">
+            <IconButton
+              onClick={() => setVisible((current) => !current)}
+              edge="end"
+              aria-label={
+                visible
+                  ? "Masquer le mot de passe"
+                  : "Afficher le mot de passe"
+              }
+            >
+              {visible ? (
+                <VisibilityOffOutlinedIcon />
+              ) : (
+                <VisibilityOutlinedIcon />
+              )}
+            </IconButton>
+          </InputAdornment>
+        ),
+      }}
+    />
+  );
+}
+
 function ChangePasswordPage({ onPasswordChanged }) {
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -51,6 +98,7 @@ function ChangePasswordPage({ onPasswordChanged }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const mustChangePassword = authService.getMustChangePassword();
+  const accountEmail = authService.getCurrentUser();
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -119,43 +167,42 @@ function ChangePasswordPage({ onPasswordChanged }) {
                 Changement de mot de passe
               </Typography>
               <Typography variant="body2" sx={{ color: "#334155", mt: 1 }}>
-                Pour continuer, choisissez un mot de passe personnel. Il doit
-                contenir au moins 12 caractères, une majuscule, une minuscule,
-                un chiffre et un caractère spécial.
+                {mustChangePassword
+                  ? "Changement obligatoire à la première connexion. "
+                  : ""}
+                Choisissez un mot de passe personnel. Il doit contenir au
+                moins 12 caractères, une majuscule, une minuscule, un chiffre
+                et un caractère spécial.
               </Typography>
+              {accountEmail && (
+                <Typography
+                  variant="body2"
+                  sx={{ color: "#64748B", mt: 0.75 }}
+                >
+                  Compte : <strong>{accountEmail}</strong>
+                </Typography>
+              )}
             </Box>
 
-            <TextField
+            <PasswordField
               label="Mot de passe actuel"
-              type="password"
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
-              fullWidth
-              required
               autoComplete="current-password"
-              sx={FIELD_SX}
             />
 
-            <TextField
+            <PasswordField
               label="Nouveau mot de passe"
-              type="password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
-              fullWidth
-              required
               autoComplete="new-password"
-              sx={FIELD_SX}
             />
 
-            <TextField
+            <PasswordField
               label="Confirmer le nouveau mot de passe"
-              type="password"
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
-              fullWidth
-              required
               autoComplete="new-password"
-              sx={FIELD_SX}
             />
 
             {error && (

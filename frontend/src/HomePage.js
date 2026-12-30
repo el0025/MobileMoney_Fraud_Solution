@@ -189,8 +189,10 @@ function HomePage() {
                   {role ? "Ouvrir le tableau de bord" : "Se connecter"}
                 </Button>
                 <Button
-                  component={Link}
-                  to="/login"
+                  component="a"
+                  href="/openapi.json"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   variant="outlined"
                   size="large"
                   sx={{
@@ -202,7 +204,7 @@ function HomePage() {
                     "&:hover": { borderColor: "#94A3B8" },
                   }}
                 >
-                  Accéder à l’espace d’analyse
+                  Documentation API
                 </Button>
               </Stack>
 
