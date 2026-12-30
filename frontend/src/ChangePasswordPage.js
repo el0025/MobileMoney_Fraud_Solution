@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -43,11 +44,13 @@ function validatePassword(password) {
 }
 
 function ChangePasswordPage({ onPasswordChanged }) {
+  const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const mustChangePassword = authService.getMustChangePassword();
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -180,6 +183,16 @@ function ChangePasswordPage({ onPasswordChanged }) {
             >
               {loading ? "Enregistrement..." : "Changer le mot de passe"}
             </Button>
+            {!mustChangePassword && (
+              <Button
+                type="button"
+                variant="text"
+                onClick={() => navigate(-1)}
+                sx={{ color: "#475569" }}
+              >
+                Retour
+              </Button>
+            )}
           </Stack>
         </CardContent>
       </Card>

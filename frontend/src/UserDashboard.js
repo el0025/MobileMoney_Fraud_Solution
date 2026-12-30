@@ -311,6 +311,13 @@ function UserDashboard({ handleLogout }) {
               </Button>
             )}
             <Button
+              onClick={() => navigate("/change-password")}
+              variant="text"
+              sx={{ color: "#334155", fontWeight: 700 }}
+            >
+              Changer le mot de passe
+            </Button>
+            <Button
               onClick={handleLogout}
               variant="outlined"
               sx={{

@@ -89,6 +89,12 @@ function AdminPage({ onLogout }) {
             <Button variant="outlined" onClick={() => navigate("/")}>
               Accueil
             </Button>
+            <Button
+              variant="outlined"
+              onClick={() => navigate("/change-password")}
+            >
+              Changer mon mot de passe
+            </Button>
             <Button variant="contained" onClick={handleDownloadReport}>
               Exporter CSV
             </Button>
