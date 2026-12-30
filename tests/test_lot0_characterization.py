@@ -2,6 +2,7 @@ import datetime
 import os
 import uuid
 
+import bcrypt
 import jwt
 
 
@@ -37,7 +38,30 @@ def _valid_v2_payload():
     }
 
 
-def test_logout_revokes_access_token_and_clears_refresh_cookie(client):
+def _create_user(backend_app, email, role):
+    with backend_app.app.app_context():
+        tenant = backend_app.ensure_default_tenant()
+        user = backend_app.User.query.filter_by(email=email).first()
+        if user is None:
+            user = backend_app.User(
+                tenant_id=tenant.id,
+                email=email,
+                password_hash=bcrypt.hashpw(
+                    b"TestPassword123!",
+                    bcrypt.gensalt(),
+                ).decode("utf-8"),
+                role=role,
+            )
+            backend_app.db.session.add(user)
+            backend_app.db.session.commit()
+        return user
+
+
+def test_logout_revokes_access_token_and_clears_refresh_cookie(
+    backend_app,
+    client,
+):
+    _create_user(backend_app, "lot0-logout@test.local", "admin")
     access_token = _make_access_token("admin", "lot0-logout@test.local")
     headers = {"Authorization": f"Bearer {access_token}"}
 
@@ -55,7 +79,9 @@ def test_logout_revokes_access_token_and_clears_refresh_cookie(client):
     assert after_logout.status_code == 401
 
 
-def test_review_queue_requires_admin_role(client):
+def test_review_queue_requires_admin_role(backend_app, client):
+    _create_user(backend_app, "lot0-admin@test.local", "admin")
+    _create_user(backend_app, "lot0-user@test.local", "user")
     admin_token = _make_access_token("admin", "lot0-admin@test.local")
     user_token = _make_access_token("user", "lot0-user@test.local")
 

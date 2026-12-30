@@ -59,6 +59,29 @@ def require_token(f):
             if decoded.get("type") != "access":
                 return jsonify({"error": "Token invalide"}), 401
 
+            user_record = None
+            if decoded.get("sub"):
+                try:
+                    user_record = db.session.get(User, int(decoded["sub"]))
+                except (TypeError, ValueError):
+                    user_record = None
+            if user_record is None:
+                user_record = User.query.filter_by(
+                    email=decoded.get("email")
+                ).first()
+            if user_record is None or not user_record.is_active:
+                return jsonify({"error": "Token invalide"}), 401
+            if int(decoded.get("token_version", 0) or 0) != int(
+                user_record.token_version or 0
+            ):
+                return jsonify({"error": "Token invalide"}), 401
+
+            decoded["role"] = user_record.role
+            decoded["tenant_id"] = user_record.tenant_id
+            decoded["must_change_password"] = bool(
+                user_record.must_change_password
+            )
+
             if decoded.get("must_change_password") and request.endpoint not in {
                 "change_password",
                 "logout",
@@ -127,6 +150,7 @@ def _build_user_tokens(user_record):
         "must_change_password": bool(
             getattr(user_record, "must_change_password", False)
         ),
+        "token_version": int(getattr(user_record, "token_version", 0) or 0),
     }
     access_token = jwt.encode(
         {
@@ -364,6 +388,7 @@ class User(db.Model):
         nullable=False,
         default=False,
     )
+    token_version = db.Column(db.Integer, nullable=False, default=0)
     role = db.Column(db.String(32), nullable=False, default="user")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(
@@ -487,6 +512,39 @@ def _user_tenant_id(user_claims):
     return tenant.id if tenant else None
 
 
+def _actor_id(user_claims):
+    try:
+        return int(user_claims.get("sub"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _user_public(user):
+    return {
+        "id": user.id,
+        "tenant_id": user.tenant_id,
+        "email": user.email,
+        "role": user.role,
+        "is_active": user.is_active,
+        "must_change_password": bool(user.must_change_password),
+        "created_at": user.created_at,
+        "last_login_at": user.last_login_at,
+    }
+
+
+def _api_key_public(api_key):
+    return {
+        "id": api_key.id,
+        "tenant_id": api_key.tenant_id,
+        "key_prefix": api_key.key_prefix,
+        "label": api_key.label,
+        "is_active": api_key.is_active,
+        "created_at": api_key.created_at,
+        "last_used_at": api_key.last_used_at,
+        "revoked_at": api_key.revoked_at,
+    }
+
+
 _api_key_tenant_cache = {}
 
 
@@ -529,7 +587,7 @@ def lookup_api_key_tenant(key):
     if api_key is None:
         return None
 
-    tenant = Tenant.query.get(api_key.tenant_id)
+    tenant = db.session.get(Tenant, api_key.tenant_id)
     tenant_slug = tenant.slug if tenant else "default"
     api_key.last_used_at = datetime.datetime.now(datetime.UTC)
     db.session.commit()
@@ -566,6 +624,14 @@ def review_v2_transaction(transaction_id):
         transaction_id,
         analyst_verdict,
         request.user.get("sub") or _pseudonymize_email(request.user.get("email", "")),
+    )
+    audit_event(
+        "transaction.reviewed",
+        tenant_id=_user_tenant_id(request.user),
+        actor_id=_actor_id(request.user),
+        resource_type="transaction",
+        resource_id=transaction_id,
+        metadata={"analyst_verdict": analyst_verdict},
     )
 
     return jsonify(
@@ -823,19 +889,191 @@ def v2_users():
     users = User.query.filter_by(tenant_id=tenant_id).order_by(
         User.email.asc()
     ).all()
+    return jsonify([_user_public(user) for user in users]), 200
+
+
+@app.route('/v2/users/<int:user_id>', methods=['PATCH'])
+@require_token
+@require_admin
+def update_user(user_id):
+    data = request.get_json(silent=True) or {}
+    tenant_id = _user_tenant_id(request.user)
+    user = User.query.filter_by(id=user_id, tenant_id=tenant_id).first()
+    if user is None:
+        return jsonify({"error": "Utilisateur introuvable"}), 404
+
+    new_role = data.get("role")
+    new_is_active = data.get("is_active")
+    if new_role is not None and new_role not in {"admin", "user"}:
+        return jsonify({"error": "role invalide"}), 400
+    if new_is_active is not None and not isinstance(new_is_active, bool):
+        return jsonify({"error": "is_active doit être un booléen"}), 400
+
+    actor_id = _actor_id(request.user)
+    if user.id == actor_id:
+        if new_role is not None and new_role != user.role:
+            return jsonify(
+                {"error": "Impossible de modifier son propre rôle"}
+            ), 400
+        if new_is_active is False:
+            return jsonify(
+                {"error": "Impossible de désactiver son propre compte"}
+            ), 400
+
+    removes_active_admin = (
+        user.role == "admin"
+        and user.is_active
+        and (
+            (new_role is not None and new_role != "admin")
+            or new_is_active is False
+        )
+    )
+    if removes_active_admin:
+        other_admins = User.query.filter(
+            User.tenant_id == tenant_id,
+            User.role == "admin",
+            User.is_active.is_(True),
+            User.id != user.id,
+        ).count()
+        if other_admins == 0:
+            return jsonify(
+                {"error": "Le tenant doit conserver au moins un admin actif"}
+            ), 400
+
+    changed = {}
+    if new_role is not None and new_role != user.role:
+        user.role = new_role
+        changed["role"] = new_role
+    if new_is_active is not None and new_is_active != user.is_active:
+        user.is_active = new_is_active
+        changed["is_active"] = new_is_active
+        if new_is_active is False:
+            user.token_version = int(user.token_version or 0) + 1
+
+    if changed:
+        db.session.commit()
+        audit_event(
+            "user.updated",
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            resource_type="user",
+            resource_id=str(user.id),
+            metadata=changed,
+        )
+
+    return jsonify(_user_public(user)), 200
+
+
+@app.route('/v2/users/<int:user_id>/reset-password', methods=['POST'])
+@require_token
+@require_admin
+def reset_user_password(user_id):
+    tenant_id = _user_tenant_id(request.user)
+    user = User.query.filter_by(id=user_id, tenant_id=tenant_id).first()
+    if user is None:
+        return jsonify({"error": "Utilisateur introuvable"}), 404
+
+    temporary_password = secrets.token_urlsafe(18) + "Aa1!"
+    user.password_hash = bcrypt.hashpw(
+        temporary_password.encode("utf-8"),
+        bcrypt.gensalt(),
+    ).decode("utf-8")
+    user.must_change_password = True
+    user.token_version = int(user.token_version or 0) + 1
+    db.session.commit()
+    audit_event(
+        "user.password_reset",
+        tenant_id=tenant_id,
+        actor_id=_actor_id(request.user),
+        resource_type="user",
+        resource_id=str(user.id),
+        metadata={"must_change_password": True},
+    )
     return jsonify(
-        [
-            {
-                "id": user.id,
-                "tenant_id": user.tenant_id,
-                "email": user.email,
-                "role": user.role,
-                "is_active": user.is_active,
-                "created_at": user.created_at,
-            }
-            for user in users
-        ]
+        {
+            "user": _user_public(user),
+            "temporary_password": temporary_password,
+            "must_change_password": True,
+        }
     ), 200
+
+
+@app.route('/v2/api-keys', methods=['GET'])
+@require_token
+@require_admin
+def list_api_keys():
+    tenant_id = _user_tenant_id(request.user)
+    keys = ApiKey.query.filter_by(tenant_id=tenant_id).order_by(
+        ApiKey.created_at.desc()
+    ).all()
+    return jsonify([_api_key_public(api_key) for api_key in keys]), 200
+
+
+@app.route('/v2/api-keys', methods=['POST'])
+@require_token
+@require_admin
+def create_api_key():
+    data = request.get_json(silent=True) or {}
+    label = str(data.get("label") or "default").strip()[:120] or "default"
+    tenant_id = _user_tenant_id(request.user)
+
+    raw_key = None
+    for _ in range(5):
+        candidate = "sk_" + secrets.token_urlsafe(24)
+        if ApiKey.query.filter_by(key_prefix=candidate[:16]).first() is None:
+            raw_key = candidate
+            break
+    if raw_key is None:
+        return jsonify({"error": "Impossible de générer une clé unique"}), 500
+
+    api_key = ApiKey(
+        tenant_id=tenant_id,
+        key_prefix=raw_key[:16],
+        key_hash=_hash_api_key(raw_key),
+        label=label,
+        is_active=True,
+    )
+    db.session.add(api_key)
+    db.session.commit()
+    _api_key_tenant_cache.clear()
+    audit_event(
+        "api_key.created",
+        tenant_id=tenant_id,
+        actor_id=_actor_id(request.user),
+        resource_type="api_key",
+        resource_id=str(api_key.id),
+        metadata={"label": label, "key_prefix": api_key.key_prefix},
+    )
+    payload = _api_key_public(api_key)
+    payload["api_key"] = raw_key
+    return jsonify(payload), 201
+
+
+@app.route('/v2/api-keys/<int:key_id>/revoke', methods=['POST'])
+@require_token
+@require_admin
+def revoke_api_key(key_id):
+    tenant_id = _user_tenant_id(request.user)
+    api_key = ApiKey.query.filter_by(id=key_id, tenant_id=tenant_id).first()
+    if api_key is None:
+        return jsonify({"error": "Clé API introuvable"}), 404
+    if api_key.is_active:
+        api_key.is_active = False
+        api_key.revoked_at = datetime.datetime.now(datetime.UTC)
+        db.session.commit()
+        _api_key_tenant_cache.clear()
+        audit_event(
+            "api_key.revoked",
+            tenant_id=tenant_id,
+            actor_id=_actor_id(request.user),
+            resource_type="api_key",
+            resource_id=str(api_key.id),
+            metadata={
+                "label": api_key.label,
+                "key_prefix": api_key.key_prefix,
+            },
+        )
+    return jsonify(_api_key_public(api_key)), 200
 
 
 app.register_blueprint(
@@ -914,6 +1152,7 @@ def system_health():
     ), (200 if status == "OK" else 503)
 
 
+@app.route('/v2/users', methods=['POST'])
 @app.route('/register', methods=['POST'])
 @limiter.limit("5 per minute")
 @require_token
@@ -923,9 +1162,12 @@ def register():
 
     email = data.get("email", "").strip().lower()
     password = data.get("password")
+    role = data.get("role", "user")
 
     if not email:
         return jsonify({"error": "Email requis"}), 400
+    if role not in {"admin", "user"}:
+        return jsonify({"error": "role invalide"}), 400
 
     generated_password = None
     if not password:
@@ -949,16 +1191,26 @@ def register():
             tenant_id=tenant_id,
             email=email,
             password_hash=hashed_pw,
-            role="user",
+            role=role,
             must_change_password=True,
         )
         db.session.add(user)
         db.session.commit()
+        audit_event(
+            "user.created",
+            tenant_id=tenant_id,
+            actor_id=_actor_id(request.user),
+            resource_type="user",
+            resource_id=str(user.id),
+            metadata={"role": role},
+        )
 
         response = {
             "message": "Utilisateur créé",
             "email": email,
+            "role": role,
             "must_change_password": True,
+            "user": _user_public(user),
         }
         if generated_password:
             response["temporary_password"] = generated_password
@@ -1058,6 +1310,7 @@ def change_password():
         bcrypt.gensalt(),
     ).decode("utf-8")
     user_record.must_change_password = False
+    user_record.token_version = int(user_record.token_version or 0) + 1
     db.session.commit()
 
     auth_header = request.headers.get("Authorization", "")
@@ -1068,6 +1321,14 @@ def change_password():
     old_refresh = request.cookies.get("refresh_token")
     if old_refresh:
         blacklist_token(old_refresh, reason="password_change")
+
+    audit_event(
+        "user.password_changed",
+        tenant_id=user_record.tenant_id,
+        actor_id=user_record.id,
+        resource_type="user",
+        resource_id=str(user_record.id),
+    )
 
     access_token, refresh_token = _build_user_tokens(user_record)
     response = jsonify(

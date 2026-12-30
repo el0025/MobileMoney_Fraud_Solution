@@ -40,8 +40,13 @@ Prérequis : Docker Desktop.
 - `POST /predict` et `POST /v2/predict` : évaluation B2B (`X-API-Key`).
 - `POST /v2/cockpit/predict` : évaluation depuis le cockpit (JWT utilisateur).
 - `POST /v2/auth/change-password` : changement de mot de passe (JWT utilisateur).
-- `POST /register` : création d'un utilisateur par un administrateur (mot de
-  passe temporaire et changement obligatoire à la première connexion).
+- `GET/POST /v2/users` : liste et création des utilisateurs du tenant (admin).
+- `PATCH /v2/users/<id>` : changement de rôle ou activation/désactivation
+  (admin).
+- `POST /v2/users/<id>/reset-password` : réinitialisation du mot de passe avec
+  mot de passe temporaire et changement obligatoire (admin).
+- `GET/POST /v2/api-keys` : liste et création des clés API du tenant (admin).
+- `POST /v2/api-keys/<id>/revoke` : révocation d'une clé API (admin).
 - `PATCH /v2/transactions/<transaction_id>/review` : qualification analyste
   (admin).
 - `GET /v2/transactions/review-queue` : file de revue manuelle (admin).

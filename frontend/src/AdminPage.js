@@ -5,7 +5,6 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
   CircularProgress,
   Container,
   Paper,
@@ -18,10 +17,11 @@ import {
   Typography,
 } from "@mui/material";
 import apiClient from "./apiClient";
+import UsersPanel from "./UsersPanel";
+import ApiKeysPanel from "./ApiKeysPanel";
 
 function AdminPage({ onLogout }) {
   const navigate = useNavigate();
-  const [users, setUsers] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [reviewQueue, setReviewQueue] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -30,14 +30,12 @@ function AdminPage({ onLogout }) {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [usersResponse, transactionsResponse, reviewResponse, logsResponse] =
+      const [transactionsResponse, reviewResponse, logsResponse] =
         await Promise.all([
-          apiClient.get("/v2/users"),
           apiClient.get("/v2/transactions", { params: { per_page: 50 } }),
           apiClient.get("/v2/transactions/review-queue"),
           apiClient.get("/v2/audit-logs", { params: { per_page: 50 } }),
         ]);
-      setUsers(usersResponse.data);
       setTransactions(transactionsResponse.data.transactions || []);
       setReviewQueue(reviewResponse.data);
       setAuditLogs(logsResponse.data.logs || []);
@@ -208,22 +206,8 @@ function AdminPage({ onLogout }) {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardContent>
-                <Typography sx={{ color: "#0F172A", fontWeight: 800, mb: 2 }}>
-                  Utilisateurs
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  {users.map((user) => (
-                    <Chip
-                      key={user.id}
-                      label={`${user.email} · ${user.role}`}
-                      variant="outlined"
-                    />
-                  ))}
-                </Stack>
-              </CardContent>
-            </Card>
+            <UsersPanel />
+            <ApiKeysPanel />
 
             <Card>
               <CardContent>

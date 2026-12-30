@@ -57,6 +57,17 @@ Bonnes pratiques :
   passe temporaire retourné une seule fois ; le compte est créé avec
   `must_change_password=true` et l'utilisateur doit définir son propre mot de
   passe à la première connexion.
+- Gestion des utilisateurs du tenant (JWT admin) :
+  - `GET /v2/users` : liste des utilisateurs du tenant ;
+  - `POST /v2/users` : création (email, rôle `admin` ou `user`) ;
+  - `PATCH /v2/users/<id>` : changement de rôle, activation/désactivation ;
+  - `POST /v2/users/<id>/reset-password` : mot de passe temporaire et
+    changement obligatoire à la connexion suivante.
+- Gestion des clés API du tenant (JWT admin) :
+  - `GET /v2/api-keys` : liste des clés (préfixe, libellé, statut) ;
+  - `POST /v2/api-keys` : création d'une clé, valeur complète affichée une
+    seule fois ;
+  - `POST /v2/api-keys/<id>/revoke` : révocation immédiate d'une clé.
 - Ne jamais transmettre de mot de passe en clair par chat, e-mail ou ticket.
   Utiliser un gestionnaire de mots de passe ou un coffre-fort.
 
