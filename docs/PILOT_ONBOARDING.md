@@ -52,6 +52,11 @@ Bonnes pratiques :
   connexion (`must_change_password`).
 - Endpoint de changement : `POST /v2/auth/change-password` avec
   `current_password` et `new_password` (JWT utilisateur requis).
+- Création d'un utilisateur par un administrateur : `POST /register`
+  (JWT admin). Si aucun mot de passe n'est fourni, le serveur génère un mot de
+  passe temporaire retourné une seule fois ; le compte est créé avec
+  `must_change_password=true` et l'utilisateur doit définir son propre mot de
+  passe à la première connexion.
 - Ne jamais transmettre de mot de passe en clair par chat, e-mail ou ticket.
   Utiliser un gestionnaire de mots de passe ou un coffre-fort.
 

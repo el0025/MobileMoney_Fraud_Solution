@@ -8,6 +8,7 @@ import json
 import csv
 import io
 import hashlib
+import secrets
 import uuid
 from pathlib import Path
 import datetime
@@ -918,28 +919,50 @@ def system_health():
 @require_token
 @require_admin
 def register():
-    data = request.json
+    data = request.get_json(silent=True) or {}
 
     email = data.get("email", "").strip().lower()
     password = data.get("password")
 
-    if not email or not password:
-        return jsonify({"error": "Email et password requis"}), 400
+    if not email:
+        return jsonify({"error": "Email requis"}), 400
 
-    hashed_pw = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode("utf-8")
+    generated_password = None
+    if not password:
+        password = secrets.token_urlsafe(18) + "Aa1!"
+        generated_password = password
+    else:
+        strength_error = _password_strength_error(password)
+        if strength_error:
+            return jsonify({"error": strength_error}), 400
+
+    hashed_pw = bcrypt.hashpw(
+        password.encode("utf-8"),
+        bcrypt.gensalt(),
+    ).decode("utf-8")
 
     try:
-        tenant = ensure_default_tenant()
+        tenant_id = _user_tenant_id(request.user)
+        if tenant_id is None:
+            tenant_id = ensure_default_tenant().id
         user = User(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             email=email,
             password_hash=hashed_pw,
             role="user",
+            must_change_password=True,
         )
         db.session.add(user)
         db.session.commit()
 
-        return jsonify({"message": "Utilisateur créé"}), 201
+        response = {
+            "message": "Utilisateur créé",
+            "email": email,
+            "must_change_password": True,
+        }
+        if generated_password:
+            response["temporary_password"] = generated_password
+        return jsonify(response), 201
 
     except IntegrityError:
         db.session.rollback()
