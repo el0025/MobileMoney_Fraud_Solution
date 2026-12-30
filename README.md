@@ -121,6 +121,7 @@ Depuis la racine :
 - [Scénario de démonstration](docs/DEMO_SCRIPT.md)
 - [Synthèse sécurité](docs/SECURITY_SUMMARY.md)
 - [Modèle de rapport de pilote](docs/PILOT_REPORT_TEMPLATE.md)
+- [Guide de recette manuelle](docs/MANUAL_TEST_GUIDE.md)
 
 ## Sécurité
 

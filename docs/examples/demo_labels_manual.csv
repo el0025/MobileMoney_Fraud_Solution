@@ -1,0 +1,10 @@
+transaction_id,analyst_verdict
+demo-manual-tx-01,FALSE_POSITIVE
+demo-manual-tx-02,FALSE_POSITIVE
+demo-manual-tx-03,FALSE_POSITIVE
+demo-manual-tx-05,CONFIRMED_FRAUD
+demo-manual-tx-06,FALSE_POSITIVE
+demo-manual-tx-07,CONFIRMED_FRAUD
+demo-manual-tx-08,CONFIRMED_FRAUD
+demo-manual-tx-11,CONFIRMED_FRAUD
+demo-manual-tx-12,CONFIRMED_FRAUD
