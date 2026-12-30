@@ -263,6 +263,13 @@ const LoginPage = ({ onLogin, error }) => {
               {loading ? "Connexion en cours..." : "Se connecter"}
             </Button>
 
+            <Typography
+              variant="body2"
+              sx={{ color: "#64748B", textAlign: "center" }}
+            >
+              Mot de passe oublié ? Contactez votre administrateur.
+            </Typography>
+
             <Button
               component={Link}
               to="/"

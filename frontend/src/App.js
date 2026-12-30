@@ -109,7 +109,15 @@ function App() {
       return true;
     } catch (loginError) {
       console.error("Erreur lors de la connexion :", loginError);
-      setError(loginError.response?.data?.error || "Identifiants invalides !");
+      const status = loginError.response?.status;
+      const backendMessage =
+        loginError.response?.data?.error ||
+        loginError.response?.data?.message;
+      if (status === 429) {
+        setError("Trop de tentatives. Réessayez dans une minute.");
+      } else {
+        setError(backendMessage || "Identifiants invalides !");
+      }
       return false;
     }
   };
