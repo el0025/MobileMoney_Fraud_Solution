@@ -175,3 +175,52 @@ def test_pilot_quality_endpoint_is_admin_only_and_tenant_scoped(backend_app):
         },
     )
     assert denied.status_code == 403
+
+
+def test_operational_metrics_serialize_unlabeled_verdicts(backend_app):
+    password = _tenant_admin(
+        backend_app,
+        "pilot-metrics-tenant",
+        "pilot-metrics-admin@test.local",
+    )
+    with backend_app.app.app_context():
+        backend_app.db.session.add_all(
+            [
+                _evaluation(
+                    backend_app,
+                    "pilot-metrics-tenant",
+                    "metrics-unlabeled",
+                    "APPROVE",
+                    None,
+                ),
+                _evaluation(
+                    backend_app,
+                    "pilot-metrics-tenant",
+                    "metrics-labeled",
+                    "DECLINE",
+                    "CONFIRMED_FRAUD",
+                ),
+            ]
+        )
+        backend_app.db.session.commit()
+
+    client = backend_app.app.test_client()
+    login = client.post(
+        "/login",
+        json={
+            "email": "pilot-metrics-admin@test.local",
+            "password": password,
+        },
+    )
+    headers = {
+        "Authorization": f"Bearer {login.get_json()['access_token']}"
+    }
+    response = client.get("/v2/metrics", headers=headers)
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["total"] == 2
+    assert payload["analyst_verdicts"] == {
+        "UNLABELED": 1,
+        "CONFIRMED_FRAUD": 1,
+    }

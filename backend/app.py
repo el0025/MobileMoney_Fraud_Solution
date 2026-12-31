@@ -932,14 +932,18 @@ def v2_metrics():
         .group_by(FraudEvaluationV2.risk_level)
         .all()
     )
-    verdicts = dict(
-        FraudEvaluationV2.query.filter_by(**tenant_filter).with_entities(
-            FraudEvaluationV2.analyst_verdict,
-            db.func.count(FraudEvaluationV2.id),
+    verdicts = {
+        (verdict or "UNLABELED"): count
+        for verdict, count in (
+            FraudEvaluationV2.query.filter_by(**tenant_filter)
+            .with_entities(
+                FraudEvaluationV2.analyst_verdict,
+                db.func.count(FraudEvaluationV2.id),
+            )
+            .group_by(FraudEvaluationV2.analyst_verdict)
+            .all()
         )
-        .group_by(FraudEvaluationV2.analyst_verdict)
-        .all()
-    )
+    }
 
     return jsonify(
         {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -18,14 +19,25 @@ function MetricsPage() {
   const navigate = useNavigate();
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     apiClient
       .get("/v2/metrics")
-      .then((response) => setMetrics(response.data))
-      .catch((error) =>
-        console.error("Erreur lors de la récupération des métriques :", error)
-      )
+      .then((response) => {
+        setMetrics(response.data);
+        setError("");
+      })
+      .catch((loadError) => {
+        console.error(
+          "Erreur lors de la récupération des métriques :",
+          loadError
+        );
+        setError(
+          loadError.response?.data?.error ||
+            "Erreur de chargement des métriques opérationnelles"
+        );
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -64,6 +76,12 @@ function MetricsPage() {
         <Stack sx={{ mb: 2 }}>
           <PilotQualityPanel />
         </Stack>
+
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {error}
+          </Alert>
+        )}
 
         <Grid container spacing={2}>
           <Grid item xs={12} md={4}>
