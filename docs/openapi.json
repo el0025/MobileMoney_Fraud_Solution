@@ -1501,7 +1501,16 @@
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$",
-            "description": "Code ISO 4217 en majuscules"
+            "enum": [
+              "CDF",
+              "XOF",
+              "XAF",
+              "GHS",
+              "NGN",
+              "KES",
+              "USD"
+            ],
+            "description": "Devise ISO 4217 supportée. CDF est la devise de référence pour le pilote RDC."
           },
           "occurred_at": {
             "type": "string",

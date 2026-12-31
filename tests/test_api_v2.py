@@ -241,6 +241,20 @@ def test_v2_predict_rejects_invalid_currency(backend_app):
     assert response.status_code == 422
 
 
+def test_v2_predict_rejects_unsupported_currency(backend_app):
+    payload = _base_payload()
+    payload["transaction_id"] = "txn-eur-unsupported"
+    payload["currency"] = "EUR"
+
+    response = backend_app.app.test_client().post(
+        "/v2/predict",
+        headers=_api_headers(),
+        json=payload,
+    )
+
+    assert response.status_code == 422
+
+
 def test_access_token_is_accepted_on_api_route(backend_app):
     access_token = _make_token("access")
     response = backend_app.app.test_client().get(

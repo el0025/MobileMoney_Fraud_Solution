@@ -19,8 +19,8 @@ CURRENCY_THRESHOLDS = {
     "NGN": {"high_amount": 250_000.0, "very_high_amount": 1_000_000.0},
     "KES": {"high_amount": 30_000.0, "very_high_amount": 100_000.0},
     "USD": {"high_amount": 300.0, "very_high_amount": 1_000.0},
-    "EUR": {"high_amount": 300.0, "very_high_amount": 1_000.0},
 }
+SUPPORTED_CURRENCIES = frozenset(CURRENCY_THRESHOLDS)
 
 OUTGOING_OPERATIONS = {"CASHOUT", "PAYOUT", "P2P"}
 AGENT_OPERATIONS = {"CASHOUT", "PAYOUT"}

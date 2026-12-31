@@ -19,7 +19,11 @@ from pydantic import (
     model_validator,
 )
 
-from services.fraud_detectors import aggregate_decision, run_detectors
+from services.fraud_detectors import (
+    SUPPORTED_CURRENCIES,
+    aggregate_decision,
+    run_detectors,
+)
 from services.redis_velocity import IdempotencyConflict, RedisVelocityService
 
 
@@ -65,6 +69,8 @@ class PredictV2Request(BaseModel):
     def validate_currency(cls, value):
         if not value.isalpha() or value != value.upper():
             raise ValueError("currency must be a 3-letter ISO 4217 code")
+        if value not in SUPPORTED_CURRENCIES:
+            raise ValueError("currency is not supported")
         return value
 
     @field_validator("country")

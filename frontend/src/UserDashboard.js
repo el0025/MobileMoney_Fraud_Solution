@@ -29,7 +29,7 @@ import authService from "./authService";
 
 const OPERATION_TYPES = ["PAYIN", "P2P", "PAYOUT", "CASHOUT"];
 const ACCOUNT_PROFILES = ["PARTICULIER", "COMMERCANT", "AGENT"];
-const CURRENCIES = ["CDF", "XOF", "XAF", "GHS", "NGN", "KES", "USD", "EUR"];
+const CURRENCIES = ["CDF", "XOF", "XAF", "GHS", "NGN", "KES", "USD"];
 
 const DETECTOR_LABELS = {
   pass_through: "Pass-through",
