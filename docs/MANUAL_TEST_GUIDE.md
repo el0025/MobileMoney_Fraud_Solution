@@ -7,6 +7,10 @@ manuelle utilise donc les scénarios synthétiques Mobile Money du Lot Pilote.
 Ils traversent le vrai pipeline de validation, Redis, les détecteurs, la
 décision et la persistance PostgreSQL.
 
+Le pack par défaut est le **pilote RDC** : devise `CDF`, pays `CD` et montants
+calibrés sur les seuils CDF. Pour tester un autre marché du sandbox, ajouter
+`--market xof`, `xaf`, `ghs`, `ngn`, `kes` ou `usd`.
+
 Les scénarios couvrent :
 
 - trafic légitime `PAYIN` et `P2P` ;
@@ -45,6 +49,7 @@ Choisir un mot de passe fort à la saisie masquée. Le compte est créé avec
 docker compose exec backend python scripts/seed_demo_transactions.py `
   --tenant demo-manuel `
   --run-id manual `
+  --market cd `
   --reset
 ```
 
@@ -120,6 +125,7 @@ Pour obtenir un résultat déterministe, réinitialiser d'abord les transactions
 docker compose exec backend python scripts/seed_demo_transactions.py `
   --tenant demo-manuel `
   --run-id manual `
+  --market cd `
   --reset
 
 docker compose cp .\docs\examples\demo_labels_manual.csv `
@@ -203,6 +209,7 @@ Pour repartir d'une base de démonstration propre sans supprimer le tenant :
 docker compose exec backend python scripts/seed_demo_transactions.py `
   --tenant demo-manuel `
   --run-id manual `
+  --market cd `
   --reset
 ```
 

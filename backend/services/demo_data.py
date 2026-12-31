@@ -5,9 +5,20 @@ from __future__ import annotations
 import datetime
 import re
 
+from services.fraud_detectors import get_currency_thresholds
+
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 DEMO_TENANT_PATTERN = re.compile(r"^demo(?:-[a-z0-9-]+)?$")
+MARKET_CONFIGS = {
+    "cd": {"currency": "CDF", "country": "CD"},
+    "xof": {"currency": "XOF", "country": "SN"},
+    "xaf": {"currency": "XAF", "country": "CM"},
+    "ghs": {"currency": "GHS", "country": "GH"},
+    "ngn": {"currency": "NGN", "country": "NG"},
+    "kes": {"currency": "KES", "country": "KE"},
+    "usd": {"currency": "USD", "country": "CD"},
+}
 
 
 def validate_demo_identity(tenant_slug, run_id):
@@ -21,6 +32,22 @@ def validate_demo_identity(tenant_slug, run_id):
             "run_id doit contenir uniquement lettres, chiffres, _ ou - "
             "sur 32 caractères maximum."
         )
+
+
+def _rounding_step(high_amount):
+    if high_amount >= 1_000_000:
+        return 1_000
+    if high_amount >= 100_000:
+        return 100
+    if high_amount >= 10_000:
+        return 10
+    return 1
+
+
+def _scale_amount(base_amount, high_amount):
+    scaled = float(base_amount) * float(high_amount) / 150_000.0
+    step = _rounding_step(float(high_amount))
+    return round(scaled / step) * step
 
 
 def _payload(
@@ -37,6 +64,8 @@ def _payload(
     agent_id=None,
     account_profile="PARTICULIER",
     is_new_beneficiary=False,
+    currency="CDF",
+    country="CD",
 ):
     return {
         "transaction_id": transaction_id,
@@ -50,14 +79,26 @@ def _payload(
         "device_id": device_id,
         "account_profile": account_profile,
         "is_new_beneficiary": bool(is_new_beneficiary),
-        "currency": "XOF",
+        "currency": currency,
         "occurred_at": occurred_at.isoformat(),
-        "country": "CI",
+        "country": country,
     }
 
 
-def build_demo_payloads(run_id, base_time=None):
+def build_demo_payloads(run_id, base_time=None, market="cd"):
     """Return a deterministic set of legitimate and suspicious scenarios."""
+    market_key = str(market or "").strip().lower()
+    if market_key not in MARKET_CONFIGS:
+        raise ValueError(
+            "Marché inconnu. Valeurs acceptées : "
+            + ", ".join(sorted(MARKET_CONFIGS))
+        )
+    market_config = MARKET_CONFIGS[market_key]
+    currency = market_config["currency"]
+    country = market_config["country"]
+    thresholds = get_currency_thresholds(currency)
+    high_amount = thresholds["high_amount"]
+
     base = base_time or datetime.datetime.now(
         datetime.UTC
     ).replace(hour=2, minute=0, second=0, microsecond=0)
@@ -69,8 +110,20 @@ def build_demo_payloads(run_id, base_time=None):
     def when(minutes):
         return base + datetime.timedelta(minutes=minutes)
 
+    def scenario_payload(**kwargs):
+        kwargs["amount"] = _scale_amount(kwargs["amount"], high_amount)
+        kwargs["balance_before"] = _scale_amount(
+            kwargs["balance_before"],
+            high_amount,
+        )
+        return _payload(
+            currency=currency,
+            country=country,
+            **kwargs,
+        )
+
     payloads = [
-        _payload(
+        scenario_payload(
             transaction_id=tx(1),
             operation_type="PAYIN",
             sender_id=f"{prefix}-sender-01",
@@ -80,7 +133,7 @@ def build_demo_payloads(run_id, base_time=None):
             sim_age_hours=2_000,
             occurred_at=when(0),
         ),
-        _payload(
+        scenario_payload(
             transaction_id=tx(2),
             operation_type="P2P",
             sender_id=f"{prefix}-sender-02",
@@ -91,7 +144,7 @@ def build_demo_payloads(run_id, base_time=None):
             sim_age_hours=2_400,
             occurred_at=when(1),
         ),
-        _payload(
+        scenario_payload(
             transaction_id=tx(3),
             operation_type="P2P",
             sender_id=f"{prefix}-merchant-03",
@@ -104,7 +157,7 @@ def build_demo_payloads(run_id, base_time=None):
             is_new_beneficiary=True,
             occurred_at=when(2),
         ),
-        _payload(
+        scenario_payload(
             transaction_id=tx(4),
             operation_type="PAYIN",
             sender_id=f"{prefix}-sender-04",
@@ -114,7 +167,7 @@ def build_demo_payloads(run_id, base_time=None):
             sim_age_hours=24,
             occurred_at=when(10),
         ),
-        _payload(
+        scenario_payload(
             transaction_id=tx(5),
             operation_type="CASHOUT",
             sender_id=f"{prefix}-sender-04",
@@ -126,7 +179,7 @@ def build_demo_payloads(run_id, base_time=None):
             is_new_beneficiary=True,
             occurred_at=when(15),
         ),
-        _payload(
+        scenario_payload(
             transaction_id=tx(6),
             operation_type="P2P",
             sender_id=f"{prefix}-sender-05",
@@ -138,7 +191,7 @@ def build_demo_payloads(run_id, base_time=None):
             is_new_beneficiary=True,
             occurred_at=when(20),
         ),
-        _payload(
+        scenario_payload(
             transaction_id=tx(7),
             operation_type="P2P",
             sender_id=f"{prefix}-sender-05",
@@ -150,7 +203,7 @@ def build_demo_payloads(run_id, base_time=None):
             is_new_beneficiary=True,
             occurred_at=when(25),
         ),
-        _payload(
+        scenario_payload(
             transaction_id=tx(8),
             operation_type="PAYOUT",
             sender_id=f"{prefix}-sender-06",
@@ -167,7 +220,7 @@ def build_demo_payloads(run_id, base_time=None):
 
     for index in range(4):
         payloads.append(
-            _payload(
+            scenario_payload(
                 transaction_id=tx(9 + index),
                 operation_type="CASHOUT",
                 sender_id=f"{prefix}-sender-{7 + index:02d}",
@@ -193,6 +246,7 @@ def seed_demo_transactions(
     redis_client,
     reset=False,
     base_time=None,
+    market="cd",
 ):
     validate_demo_identity(tenant_slug, run_id)
 
@@ -212,7 +266,11 @@ def seed_demo_transactions(
             redis_client.delete(*keys)
 
     results = []
-    for payload in build_demo_payloads(run_id, base_time=base_time):
+    for payload in build_demo_payloads(
+        run_id,
+        base_time=base_time,
+        market=market,
+    ):
         response, status_code = predict_service.evaluate(
             payload,
             tenant_id=tenant_slug,

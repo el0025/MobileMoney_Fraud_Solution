@@ -16,6 +16,7 @@ os.chdir(BACKEND_DIR)
 
 import app as app_module  # noqa: E402
 from services.demo_data import (  # noqa: E402
+    MARKET_CONFIGS,
     seed_demo_transactions,
     validate_demo_identity,
 )
@@ -41,6 +42,15 @@ def main():
         action="store_true",
         help="Supprimer uniquement les évaluations et compteurs Redis du tenant demo.",
     )
+    parser.add_argument(
+        "--market",
+        choices=sorted(MARKET_CONFIGS),
+        default="cd",
+        help=(
+            "Pack de démonstration : cd (CDF, défaut), xof, xaf, "
+            "ghs, ngn, kes ou usd."
+        ),
+    )
     args = parser.parse_args()
 
     try:
@@ -62,6 +72,7 @@ def main():
                 run_id=args.run_id,
                 redis_client=app_module.redis_velocity_service.redis_client,
                 reset=args.reset,
+                market=args.market,
             )
     except Exception as error:
         print(f"Erreur : {error}", file=sys.stderr)
@@ -75,6 +86,8 @@ def main():
             {
                 "tenant": args.tenant,
                 "run_id": args.run_id,
+                "market": args.market,
+                "currency": MARKET_CONFIGS[args.market]["currency"],
                 "transactions": results,
                 "decision_counts": decisions,
             },

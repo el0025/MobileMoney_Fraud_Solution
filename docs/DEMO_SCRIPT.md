@@ -19,8 +19,12 @@ transactions :
 ```powershell
 docker compose exec backend python scripts/seed_demo_transactions.py `
   --tenant demo-client `
+  --market cd `
   --reset
 ```
+
+Le pack `cd` est le jeu par défaut du pilote RDC en `CDF`. Les packs `xof`,
+`xaf`, `ghs`, `ngn`, `kes` et `usd` sont disponibles pour le sandbox public.
 
 Avant l'appel :
 
@@ -109,6 +113,7 @@ les données du partenaire.
 ```powershell
 docker compose exec backend python scripts/seed_demo_transactions.py `
   --tenant demo-client `
+  --market cd `
   --reset
 ```
 

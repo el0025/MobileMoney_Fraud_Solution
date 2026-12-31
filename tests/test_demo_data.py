@@ -19,6 +19,8 @@ def test_demo_payloads_cover_legitimate_and_suspicious_patterns():
     payloads = build_demo_payloads("pytest")
 
     assert len(payloads) == 12
+    assert {payload["currency"] for payload in payloads} == {"CDF"}
+    assert {payload["country"] for payload in payloads} == {"CD"}
     assert {payload["operation_type"] for payload in payloads} == {
         "PAYIN",
         "P2P",
@@ -26,6 +28,23 @@ def test_demo_payloads_cover_legitimate_and_suspicious_patterns():
         "PAYOUT",
     }
     assert len({payload["transaction_id"] for payload in payloads}) == 12
+
+
+def test_demo_payloads_support_multi_currency_sandbox_markets():
+    expected = {
+        "cd": ("CDF", "CD"),
+        "xof": ("XOF", "SN"),
+        "xaf": ("XAF", "CM"),
+        "ghs": ("GHS", "GH"),
+        "ngn": ("NGN", "NG"),
+        "kes": ("KES", "KE"),
+        "usd": ("USD", "CD"),
+    }
+    for market, (currency, country) in expected.items():
+        payloads = build_demo_payloads("pytest", market=market)
+        assert {payload["currency"] for payload in payloads} == {currency}
+        assert {payload["country"] for payload in payloads} == {country}
+        assert all(payload["amount"] > 0 for payload in payloads)
 
 
 def test_seed_demo_transactions_is_tenant_scoped_and_idempotent(backend_app):

@@ -97,7 +97,8 @@ La procédure complète est disponible dans
   de contrôle.
 - `backend/scripts/benchmark_predict.py` : benchmark in-process ou HTTPS.
 - `backend/scripts/seed_demo_transactions.py` : données synthétiques d'un
-  tenant de démonstration isolé.
+  tenant de démonstration isolé, avec pack RDC `CDF` par défaut et packs
+  multi-devises pour le sandbox.
 - `backend/scripts/import_pilot_labels.py` : import contrôlé des fraudes
   confirmées et faux positifs fournis par le partenaire.
 
