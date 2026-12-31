@@ -54,15 +54,15 @@ Résultat attendu : 12 transactions et la répartition suivante.
 | --- | --- | ---: |
 | `demo-manual-tx-01` | `APPROVE` | 0 |
 | `demo-manual-tx-02` | `REVIEW` | 55 |
-| `demo-manual-tx-03` | `APPROVE` | 15 |
-| `demo-manual-tx-04` | `APPROVE` | 25 |
+| `demo-manual-tx-03` | `APPROVE` | 0 |
+| `demo-manual-tx-04` | `APPROVE` | 0 |
 | `demo-manual-tx-05` | `DECLINE` | 100 |
 | `demo-manual-tx-06` | `REVIEW` | 55 |
 | `demo-manual-tx-07` | `DECLINE` | 100 |
 | `demo-manual-tx-08` | `DECLINE` | 100 |
-| `demo-manual-tx-09` | `APPROVE` | 40 |
-| `demo-manual-tx-10` | `APPROVE` | 40 |
-| `demo-manual-tx-11` | `APPROVE` | 40 |
+| `demo-manual-tx-09` | `APPROVE` | 0 |
+| `demo-manual-tx-10` | `APPROVE` | 0 |
+| `demo-manual-tx-11` | `APPROVE` | 0 |
 | `demo-manual-tx-12` | `DECLINE` | 100 |
 
 ## 5. Connexion administrateur
@@ -87,7 +87,9 @@ se connecter avec ce compte.
 Sur le cockpit, tester les quatre boutons de scénarios rapides :
 
 1. « Légitime (P2P) » : score faible et décision `APPROVE`.
-2. « Pass-through » : détecteur pass-through déclenché.
+2. « Pass-through » : le cockpit exécute automatiquement un `PAYIN` puis un
+   `CASHOUT` dans le même scénario ; le détecteur pass-through doit être
+   déclenché uniquement après ce dépôt récent.
 3. « SIM Swap critique » : décision `DECLINE` ou `REVIEW` avec signaux SIM.
 4. « Ingénierie sociale » : nouveau bénéficiaire et vidange du solde.
 

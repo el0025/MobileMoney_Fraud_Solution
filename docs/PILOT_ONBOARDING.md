@@ -160,6 +160,25 @@ Idempotence : chaque tentative doit utiliser un `transaction_id` unique. Un
 rejeu avec le même payload renvoie la réponse en cache sans double comptage ;
 un payload différent avec le même identifiant renvoie `409 Conflict`.
 
+### Devises et seuils
+
+Le contrat accepte un code devise ISO 4217 sur trois lettres majuscules. Les
+seuils configurés pour le pilote sont notamment :
+
+| Devise | Montant élevé | Montant très élevé |
+| --- | ---: | ---: |
+| `CDF` | 1 000 000 | 3 000 000 |
+| `XOF`, `XAF` | 150 000 | 500 000 |
+| `GHS` | 3 000 | 10 000 |
+| `NGN` | 250 000 | 1 000 000 |
+| `KES` | 30 000 | 100 000 |
+| `USD`, `EUR` | 300 | 1 000 |
+
+Les seuils `CDF` sont des valeurs pilote pour la RDC et peuvent être
+surchargés par `FRAUD_CDF_HIGH_AMOUNT` et
+`FRAUD_CDF_VERY_HIGH_AMOUNT`. Ils doivent être calibrés avec l'institution
+partenaire avant une décision de production.
+
 ## 5. Intégration Shadow Mode
 
 - Appel asynchrone fire-and-forget, avec un timeout client strict de **150 ms**.

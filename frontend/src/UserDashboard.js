@@ -29,7 +29,7 @@ import authService from "./authService";
 
 const OPERATION_TYPES = ["PAYIN", "P2P", "PAYOUT", "CASHOUT"];
 const ACCOUNT_PROFILES = ["PARTICULIER", "COMMERCANT", "AGENT"];
-const CURRENCIES = ["XOF", "XAF", "GHS", "NGN", "KES", "USD"];
+const CURRENCIES = ["CDF", "XOF", "XAF", "GHS", "NGN", "KES", "USD", "EUR"];
 
 const DETECTOR_LABELS = {
   pass_through: "Pass-through",
@@ -81,7 +81,7 @@ const SCENARIOS = [
       currency: "XOF",
       balance_before: "120000",
       sim_age_hours: "2400",
-      device_id: "DEV_ABC123",
+      device_id: "DEV_DEMO_P2P",
       is_new_beneficiary: false,
     },
   },
@@ -91,15 +91,25 @@ const SCENARIOS = [
     data: {
       operation_type: "CASHOUT",
       account_profile: "PARTICULIER",
-      sender_id: "22501020304",
+      sender_id: "22501020314",
       receiver_id: "",
       agent_id: "AGT_09",
       amount: "195000",
       currency: "XOF",
       balance_before: "200000",
       sim_age_hours: "24",
-      device_id: "DEV_ABC123",
+      device_id: "DEV_DEMO_PASS",
       is_new_beneficiary: true,
+    },
+    preRequest: {
+      operation_type: "PAYIN",
+      account_profile: "PARTICULIER",
+      receiver_id: null,
+      agent_id: null,
+      amount: 200000,
+      balance_before: 10000,
+      sim_age_hours: 24,
+      is_new_beneficiary: false,
     },
   },
   {
@@ -108,14 +118,14 @@ const SCENARIOS = [
     data: {
       operation_type: "PAYOUT",
       account_profile: "PARTICULIER",
-      sender_id: "22501020304",
+      sender_id: "22501020324",
       receiver_id: "22507009988",
       agent_id: "AGT_14",
       amount: "350000",
       currency: "XOF",
       balance_before: "400000",
       sim_age_hours: "6",
-      device_id: "DEV_ABC123",
+      device_id: "DEV_DEMO_SIM",
       is_new_beneficiary: true,
     },
   },
@@ -125,14 +135,14 @@ const SCENARIOS = [
     data: {
       operation_type: "P2P",
       account_profile: "PARTICULIER",
-      sender_id: "22501020304",
+      sender_id: "22501020334",
       receiver_id: "22505001122",
       agent_id: "",
       amount: "92000",
       currency: "XOF",
       balance_before: "100000",
       sim_age_hours: "1800",
-      device_id: "DEV_ABC123",
+      device_id: "DEV_DEMO_SOCIAL",
       is_new_beneficiary: true,
     },
   },
@@ -177,16 +187,19 @@ function UserDashboard({ handleLogout }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [activeScenarioKey, setActiveScenarioKey] = useState(null);
 
   const isAdmin = authService.getCurrentRole() === "admin";
 
   const updateField = (name, value) => {
     setForm((current) => ({ ...current, [name]: value }));
+    setActiveScenarioKey(null);
   };
 
   const applyScenario = (scenario) => {
     setTransactionId(makeTransactionId());
     setForm({ ...scenario.data });
+    setActiveScenarioKey(scenario.key);
     setResult(null);
     setError(null);
   };
@@ -232,9 +245,22 @@ function UserDashboard({ handleLogout }) {
     setError(null);
     setLoading(true);
 
-    const startedAt = performance.now();
-
     try {
+      const selectedScenario = SCENARIOS.find(
+        (scenario) => scenario.key === activeScenarioKey
+      );
+      if (selectedScenario?.preRequest) {
+        await apiClient.post("/v2/cockpit/predict", {
+          ...payload,
+          ...selectedScenario.preRequest,
+          transaction_id: `${transactionId}_payin`,
+          sender_id: form.sender_id,
+          device_id: form.device_id,
+          currency: form.currency,
+        });
+      }
+
+      const startedAt = performance.now();
       const response = await apiClient.post("/v2/cockpit/predict", payload);
       const latencyMs = Math.round(performance.now() - startedAt);
       setResult({ ...response.data, latencyMs });
@@ -256,6 +282,16 @@ function UserDashboard({ handleLogout }) {
   const actionColor = result
     ? ACTION_STYLES[result.recommended_action] || "#334155"
     : "#2563EB";
+
+  const hasDetectorSignals = Boolean(
+    result &&
+      Object.values(result.detectors || {}).some(
+        (detector) =>
+          detector.triggered ||
+          Number(detector.score) > 0 ||
+          (detector.signals && detector.signals.length > 0)
+      )
+  );
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "#F8FAFC", pb: 6 }}>
@@ -360,6 +396,15 @@ function UserDashboard({ handleLogout }) {
                       />
                     ))}
                   </Stack>
+                  {activeScenarioKey === "pass-through" && (
+                    <Typography
+                      variant="caption"
+                      sx={{ color: "#64748B", display: "block", mt: 1 }}
+                    >
+                      Ce scénario exécute automatiquement un dépôt PAYIN puis
+                      le retrait CASHOUT quelques instants plus tard.
+                    </Typography>
+                  )}
                 </CardContent>
               </Card>
 
@@ -779,7 +824,9 @@ function UserDashboard({ handleLogout }) {
                         </Typography>
                         {!result.reasons || result.reasons.length === 0 ? (
                           <Typography sx={{ color: "#334155" }}>
-                            Aucun signal de fraude détecté
+                            {hasDetectorSignals
+                              ? "Aucun signal n'atteint le seuil de revue"
+                              : "Aucun signal de fraude détecté"}
                           </Typography>
                         ) : (
                           <Stack spacing={1}>
